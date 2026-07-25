@@ -1,5 +1,9 @@
 package com.example.apnipost.features.home.presentation
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.example.apnipost.R
 import com.example.apnipost.core.theme.ApniPostTheme
 import com.example.apnipost.features.editor.presentation.EditorPreview
@@ -65,6 +72,8 @@ import com.example.apnipost.features.editor.presentation.saveBitmapToMediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 
 private val CardCornerRadius = 16.dp
 
@@ -84,6 +93,8 @@ fun HomeScreen(
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var selectedUserPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var cropSourceUri by remember { mutableStateOf<Uri?>(null) }
+    var cropSourceFromGallery by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -93,7 +104,58 @@ fun HomeScreen(
     ) { uri ->
         showPhotoSheet = false
         if (uri != null) {
+            cropSourceFromGallery = true
             cropSourceUri = uri
+        } else if (cropSourceUri != null && cropSourceFromGallery) {
+            // Gallery dismissed after Crop Cancel — now safe to leave crop.
+            cropSourceUri = null
+            cropSourceFromGallery = false
+        }
+    }
+
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        showPhotoSheet = false
+        val capturedUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && capturedUri != null) {
+            cropSourceFromGallery = false
+            cropSourceUri = capturedUri
+        }
+    }
+
+    fun launchCameraCapture() {
+        val photoFile = File(context.cacheDir, "camera_capture_${System.currentTimeMillis()}.jpg")
+        val photoUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            photoFile,
+        )
+        pendingCameraUri = photoUri
+        cameraCaptureLauncher.launch(photoUri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            showPhotoSheet = false
+        }
+    }
+
+    fun onTakePhotoClick() {
+        val hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasCameraPermission) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -135,6 +197,73 @@ fun HomeScreen(
         }
     }
 
+    fun shareTemplateToWhatsApp(template: Template) {
+        val whatsappInstalled = runCatching {
+            context.packageManager.getPackageInfo("com.whatsapp", 0)
+            true
+        }.getOrDefault(false)
+
+        if (!whatsappInstalled) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.home_whatsapp_not_installed),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+
+        scope.launch {
+            val shareUri = withContext(Dispatchers.IO) {
+                runCatching {
+                    val templateImageRes = resolveDrawableRes(context, template.thumbnail)
+                    val profileModel: Any = selectedUserPhotoUri ?: R.drawable.profile_dummy
+                    val bitmap = renderTemplateBitmap(
+                        context = context,
+                        templateImageRes = templateImageRes,
+                        profileImageModel = profileModel,
+                        displayName = "Saif Raza",
+                        renderConfig = template.renderConfig,
+                    )
+                    val file = File(context.cacheDir, "whatsapp_share_${template.id}.png")
+                    FileOutputStream(file).use { stream ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                    }
+                    bitmap.recycle()
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file,
+                    )
+                }.getOrNull()
+            }
+
+            if (shareUri == null) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.home_download_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                setPackage("com.whatsapp")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching {
+                context.startActivity(intent)
+            }.onFailure {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.home_whatsapp_not_installed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -167,7 +296,7 @@ fun HomeScreen(
                     TemplateCard(
                         template = template,
                         profileImageModel = selectedUserPhotoUri ?: R.drawable.profile_dummy,
-                        onWhatsappShareClick = {},
+                        onWhatsappShareClick = { shareTemplateToWhatsApp(template) },
                         onDownloadClick = { downloadTemplate(template) },
                         onChangeYourPhotoClick = { showPhotoSheet = true },
                     )
@@ -182,7 +311,7 @@ fun HomeScreen(
             sheetState = photoSheetState,
         ) {
             ChangePhotoBottomSheetContent(
-                onTakePhotoClick = { showPhotoSheet = false },
+                onTakePhotoClick = { onTakePhotoClick() },
                 onChooseFromLibraryClick = {
                     galleryPickerLauncher.launch(
                         PickVisualMediaRequest(
@@ -199,14 +328,28 @@ fun HomeScreen(
     }
 
     cropSourceUri?.let { sourceUri ->
-        CropPhotoScreen(
-            sourceUri = sourceUri,
-            onCancel = { cropSourceUri = null },
-            onChoose = { croppedUri ->
-                selectedUserPhotoUri = croppedUri
-                cropSourceUri = null
-            },
-        )
+        key(sourceUri) {
+            CropPhotoScreen(
+                sourceUri = sourceUri,
+                onCancel = {
+                    if (cropSourceFromGallery) {
+                        // Keep crop visible under the picker so Home never flashes.
+                        galleryPickerLauncher.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    } else {
+                        cropSourceUri = null
+                    }
+                },
+                onChoose = { croppedUri ->
+                    selectedUserPhotoUri = croppedUri
+                    cropSourceUri = null
+                    cropSourceFromGallery = false
+                },
+            )
+        }
     }
 }
 

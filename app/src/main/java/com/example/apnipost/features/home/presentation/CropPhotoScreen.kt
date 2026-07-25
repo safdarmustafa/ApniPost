@@ -64,7 +64,11 @@ fun CropPhotoScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var scale by remember { mutableFloatStateOf(1f) }
+    val sourceDimensions = remember(sourceUri) {
+        decodeImageBounds(context, sourceUri)
+    }
+    // NaN until workspace size is known; then start at minScale (fully zoomed out).
+    var scale by remember { mutableFloatStateOf(Float.NaN) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -91,26 +95,41 @@ fun CropPhotoScreen(
                 val shorterSide = if (maxWidth < maxHeight) maxWidth else maxHeight
                 minOf((shorterSide * 0.75f).toPx(), 320.dp.toPx())
             }
+            val sourceW = sourceDimensions.first
+            val sourceH = sourceDimensions.second
+            val fitScale = min(containerW / sourceW, containerH / sourceH)
+            val fittedW = sourceW * fitScale
+            val fittedH = sourceH * fitScale
+            val minScale = max(cropDiameterPx / fittedW, cropDiameterPx / fittedH)
+            val activeScale = if (scale.isNaN()) minScale else scale
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
+                    .pointerInput(cropDiameterPx, containerW, containerH) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
-                            offset += pan
+                            val currentScale = if (scale.isNaN()) minScale else scale
+                            val newScale = (currentScale * zoom).coerceIn(minScale, 5f)
+                            val proposedOffset = offset + pan
+                            val maxOffsetX = (fittedW * newScale) / 2f - cropDiameterPx / 2f
+                            val maxOffsetY = (fittedH * newScale) / 2f - cropDiameterPx / 2f
+                            scale = newScale
+                            offset = Offset(
+                                x = proposedOffset.x.coerceIn(-maxOffsetX, maxOffsetX),
+                                y = proposedOffset.y.coerceIn(-maxOffsetY, maxOffsetY),
+                            )
                         }
                     },
             ) {
                 AsyncImage(
                     model = sourceUri,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
+                            scaleX = activeScale
+                            scaleY = activeScale
                             translationX = offset.x
                             translationY = offset.y
                         },
@@ -158,7 +177,7 @@ fun CropPhotoScreen(
                             val cropped = cropToFile(
                                 context = context,
                                 sourceUri = sourceUri,
-                                scale = scale,
+                                scale = activeScale,
                                 offset = offset,
                                 containerW = containerW,
                                 containerH = containerH,
@@ -198,9 +217,9 @@ private suspend fun cropToFile(
 
     val bmpW = original.width.toFloat()
     val bmpH = original.height.toFloat()
-    val coverScale = max(containerW / bmpW, containerH / bmpH)
-    val displayedW = bmpW * coverScale
-    val displayedH = bmpH * coverScale
+    val fitScale = min(containerW / bmpW, containerH / bmpH)
+    val displayedW = bmpW * fitScale
+    val displayedH = bmpH * fitScale
     val baseLeft = (containerW - displayedW) / 2f
     val baseTop = (containerH - displayedH) / 2f
     val centerX = containerW / 2f
@@ -211,8 +230,8 @@ private suspend fun cropToFile(
         val untranslatedY = vy - offset.y
         val unscaledX = (untranslatedX - centerX) / scale + centerX
         val unscaledY = (untranslatedY - centerY) / scale + centerY
-        val bmpX = (unscaledX - baseLeft) / coverScale
-        val bmpY = (unscaledY - baseTop) / coverScale
+        val bmpX = (unscaledX - baseLeft) / fitScale
+        val bmpY = (unscaledY - baseTop) / fitScale
         return bmpX to bmpY
     }
 
@@ -249,4 +268,16 @@ private suspend fun cropToFile(
     }
     output.recycle()
     Uri.fromFile(file)
+}
+
+private fun decodeImageBounds(context: Context, sourceUri: Uri): Pair<Float, Float> {
+    val options = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, options)
+    }
+    val width = options.outWidth.takeIf { it > 0 }?.toFloat() ?: 1f
+    val height = options.outHeight.takeIf { it > 0 }?.toFloat() ?: 1f
+    return width to height
 }
