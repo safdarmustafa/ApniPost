@@ -1,5 +1,9 @@
 package com.example.apnipost.features.home.presentation
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,7 +75,17 @@ fun HomeScreen(
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(categories.first()) }
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
+    var selectedUserPhotoUri by remember { mutableStateOf<Uri?>(null) }
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val galleryPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            selectedUserPhotoUri = uri
+        }
+        showPhotoSheet = false
+    }
 
     val visibleTemplates = remember(selectedCategory, templates) {
         if (selectedCategory == "All") {
@@ -112,6 +126,7 @@ fun HomeScreen(
                 ) { template ->
                     TemplateCard(
                         template = template,
+                        profileImageModel = selectedUserPhotoUri ?: R.drawable.profile_dummy,
                         onWhatsappShareClick = {},
                         onDownloadClick = {},
                         onChangeYourPhotoClick = { showPhotoSheet = true },
@@ -128,7 +143,13 @@ fun HomeScreen(
         ) {
             ChangePhotoBottomSheetContent(
                 onTakePhotoClick = { showPhotoSheet = false },
-                onChooseFromLibraryClick = { showPhotoSheet = false },
+                onChooseFromLibraryClick = {
+                    galleryPickerLauncher.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -248,6 +269,7 @@ private fun CategoryChipsRow(
 @Composable
 private fun TemplateCard(
     template: Template,
+    profileImageModel: Any,
     onWhatsappShareClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onChangeYourPhotoClick: () -> Unit,
@@ -268,7 +290,7 @@ private fun TemplateCard(
             Box {
                 EditorPreview(
                     templateImageRes = templateImageRes,
-                    profileImageRes = R.drawable.profile_dummy,
+                    profileImageModel = profileImageModel,
                     displayName = "Saif Raza",
                     renderConfig = template.renderConfig,
                     modifier = Modifier.fillMaxWidth(),

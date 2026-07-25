@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.example.apnipost.R
 import com.example.apnipost.core.theme.ApniPostTheme
 import kotlin.math.roundToInt
@@ -37,11 +38,14 @@ import kotlin.math.roundToInt
  * Inputs: background template, user photo, user name, and a
  * [TemplateRenderConfig] that fully drives placement and styling.
  * The engine contains no hardcoded offsets, sizes, or positions.
+ *
+ * [profileImageModel] is a Coil model — typically a [android.net.Uri] for a
+ * gallery selection, or a drawable res id (e.g. [R.drawable.profile_dummy]).
  */
 @Composable
 fun EditorPreview(
     templateImageRes: Int,
-    profileImageRes: Int,
+    profileImageModel: Any,
     displayName: String,
     renderConfig: TemplateRenderConfig,
     modifier: Modifier = Modifier,
@@ -70,8 +74,8 @@ fun EditorPreview(
             contentScale = ContentScale.Crop,
         )
 
-        Image(
-            painter = painterResource(profileImageRes),
+        AsyncImage(
+            model = profileImageModel,
             contentDescription = "Profile photo",
             modifier = Modifier
                 .offset(x = photoX, y = photoY)
@@ -120,7 +124,7 @@ private fun EditorPreviewPreview() {
     ApniPostTheme {
         EditorPreview(
             templateImageRes = R.drawable.template_independence_1,
-            profileImageRes = R.drawable.profile_dummy,
+            profileImageModel = R.drawable.profile_dummy,
             displayName = "Saif Raza",
             renderConfig = TemplateRenderConfig.Default,
         )
