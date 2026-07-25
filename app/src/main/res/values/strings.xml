@@ -35,4 +35,6 @@
     <string name="home_change_your_photo">Change Your Photo</string>
     <string name="home_take_photo">📷 Take Photo</string>
     <string name="home_choose_from_library">🖼 Choose from Library</string>
+    <string name="home_download_success">Image saved to gallery</string>
+    <string name="home_download_failed">Failed to save image</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.example.apnipost.features.home.presentation
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +60,11 @@ import com.example.apnipost.core.theme.ApniPostTheme
 import com.example.apnipost.features.editor.presentation.EditorPreview
 import com.example.apnipost.features.editor.presentation.PhotoShape
 import com.example.apnipost.features.editor.presentation.TemplateRenderConfig
+import com.example.apnipost.features.editor.presentation.renderTemplateBitmap
+import com.example.apnipost.features.editor.presentation.saveBitmapToMediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val CardCornerRadius = 16.dp
 
@@ -76,15 +83,18 @@ fun HomeScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(categories.first()) }
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var selectedUserPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var cropSourceUri by remember { mutableStateOf<Uri?>(null) }
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) {
-            selectedUserPhotoUri = uri
-        }
         showPhotoSheet = false
+        if (uri != null) {
+            cropSourceUri = uri
+        }
     }
 
     val visibleTemplates = remember(selectedCategory, templates) {
@@ -92,6 +102,36 @@ fun HomeScreen(
             templates
         } else {
             templates.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+        }
+    }
+
+    fun downloadTemplate(template: Template) {
+        scope.launch {
+            val success = withContext(Dispatchers.IO) {
+                runCatching {
+                    val templateImageRes = resolveDrawableRes(context, template.thumbnail)
+                    val profileModel: Any = selectedUserPhotoUri ?: R.drawable.profile_dummy
+                    val bitmap = renderTemplateBitmap(
+                        context = context,
+                        templateImageRes = templateImageRes,
+                        profileImageModel = profileModel,
+                        displayName = "Saif Raza",
+                        renderConfig = template.renderConfig,
+                    )
+                    saveBitmapToMediaStore(
+                        context = context,
+                        bitmap = bitmap,
+                        displayName = "ApniPost_${template.id}_${System.currentTimeMillis()}",
+                    )
+                    bitmap.recycle()
+                }.isSuccess
+            }
+            val message = if (success) {
+                context.getString(R.string.home_download_success)
+            } else {
+                context.getString(R.string.home_download_failed)
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -128,7 +168,7 @@ fun HomeScreen(
                         template = template,
                         profileImageModel = selectedUserPhotoUri ?: R.drawable.profile_dummy,
                         onWhatsappShareClick = {},
-                        onDownloadClick = {},
+                        onDownloadClick = { downloadTemplate(template) },
                         onChangeYourPhotoClick = { showPhotoSheet = true },
                     )
                 }
@@ -156,6 +196,17 @@ fun HomeScreen(
                     .padding(bottom = 32.dp),
             )
         }
+    }
+
+    cropSourceUri?.let { sourceUri ->
+        CropPhotoScreen(
+            sourceUri = sourceUri,
+            onCancel = { cropSourceUri = null },
+            onChoose = { croppedUri ->
+                selectedUserPhotoUri = croppedUri
+                cropSourceUri = null
+            },
+        )
     }
 }
 
