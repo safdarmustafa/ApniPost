@@ -2,6 +2,9 @@ package com.example.apnipost.features.auth.data.repository
 
 import com.example.apnipost.core.network.SupabaseProvider
 import com.example.apnipost.features.auth.data.remote.AuthApiEnvelope
+import com.example.apnipost.features.auth.data.remote.CompleteLoginData
+import com.example.apnipost.features.auth.data.remote.CompleteLoginRequest
+import com.example.apnipost.features.auth.data.remote.CreateProfileRequest
 import com.example.apnipost.features.auth.data.remote.SendOtpRequest
 import com.example.apnipost.features.auth.data.remote.VerifyOtpRequest
 import io.github.jan.supabase.exceptions.HttpRequestException
@@ -13,6 +16,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -64,6 +68,58 @@ class AuthRepository(
         }
     }
 
+    suspend fun completeLogin(phone: String): Result<CompleteLoginData> {
+        return invokeFunction(
+            functionName = FUNCTION_COMPLETE_LOGIN,
+            body = json.encodeToString(
+                CompleteLoginRequest.serializer(),
+                CompleteLoginRequest(phone = phone),
+            ),
+        ) { envelope ->
+            if (!envelope.success) {
+                return@invokeFunction Result.failure(
+                    AuthException(envelope.userMessage(), envelope.error?.code),
+                )
+            }
+            val dataJson = envelope.data
+                ?: return@invokeFunction Result.failure(
+                    AuthException("Invalid complete-login response."),
+                )
+            try {
+                val data = json.decodeFromJsonElement(CompleteLoginData.serializer(), dataJson)
+                Result.success(data)
+            } catch (e: Exception) {
+                Result.failure(
+                    AuthException(e.message ?: "Invalid complete-login response."),
+                )
+            }
+        }
+    }
+
+    suspend fun createProfile(
+        phone: String,
+        name: String,
+        profilePhoto: String?,
+    ): Result<Unit> {
+        return invokeFunction(
+            functionName = FUNCTION_CREATE_PROFILE,
+            body = json.encodeToString(
+                CreateProfileRequest.serializer(),
+                CreateProfileRequest(
+                    phone = phone,
+                    name = name,
+                    profile_photo = profilePhoto,
+                ),
+            ),
+        ) { envelope ->
+            if (envelope.success) {
+                Result.success(Unit)
+            } else {
+                Result.failure(AuthException(envelope.userMessage(), envelope.error?.code))
+            }
+        }
+    }
+
     private suspend fun <T> invokeFunction(
         functionName: String,
         body: String,
@@ -105,6 +161,8 @@ class AuthRepository(
     companion object {
         private const val FUNCTION_SEND_OTP = "send-otp"
         private const val FUNCTION_VERIFY_OTP = "verify-otp"
+        private const val FUNCTION_COMPLETE_LOGIN = "complete-login"
+        private const val FUNCTION_CREATE_PROFILE = "create-profile"
         private const val NETWORK_ERROR_MESSAGE = "Network error. Please check your connection."
     }
 }

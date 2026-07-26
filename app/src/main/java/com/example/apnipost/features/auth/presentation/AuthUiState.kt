@@ -9,8 +9,10 @@ data class AuthUiState(
     val errorMessage: String = "",
     /** One-shot flag: Login navigates to OTP when true. */
     val otpSent: Boolean = false,
-    /** One-shot flag: auth flow ends when true (no Home navigation). */
-    val isVerified: Boolean = false,
+    /** One-shot: existing user → Home after complete-login. */
+    val navigateToHome: Boolean = false,
+    /** One-shot: new user → Profile Setup after complete-login. */
+    val navigateToProfileSetup: Boolean = false,
     val resendSecondsRemaining: Int = 0,
 ) {
     val canResend: Boolean

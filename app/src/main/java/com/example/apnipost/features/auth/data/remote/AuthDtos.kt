@@ -14,6 +14,33 @@ data class VerifyOtpRequest(
     val otp: String,
 )
 
+@Serializable
+data class CompleteLoginRequest(
+    val phone: String,
+)
+
+@Serializable
+data class CreateProfileRequest(
+    val phone: String,
+    val name: String,
+    val profile_photo: String? = null,
+)
+
+@Serializable
+data class CompleteLoginData(
+    val isNewUser: Boolean,
+    val user: AuthUserDto? = null,
+)
+
+@Serializable
+data class AuthUserDto(
+    val id: Long,
+    val phone: String,
+    val name: String? = null,
+    val profile_photo: String? = null,
+    val status: String,
+)
+
 /**
  * Matches the Edge Function envelope from `_shared/response.ts`.
  */

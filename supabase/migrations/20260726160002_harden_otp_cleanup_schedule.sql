@@ -59,7 +59,7 @@ BEGIN
 EXCEPTION
   WHEN OTHERS THEN
     RAISE EXCEPTION
-      'OTP cleanup pg_cron scheduling FAILED (%). REQUIRED DEPLOYMENT STEP: enable the pg_cron extension in Supabase Dashboard → Database → Extensions, then re-apply this migration. Manual schedule: SELECT cron.schedule(''cleanup-expired-otp-challenges'', ''*/15 * * * *'', $$SELECT public.cleanup_expired_otp_challenges();$$);',
+      'OTP cleanup pg_cron scheduling FAILED (%). REQUIRED DEPLOYMENT STEP: enable the pg_cron extension in Supabase Dashboard → Database → Extensions, then re-apply this migration. Manual schedule: SELECT cron.schedule(''cleanup-expired-otp-challenges'', ''*/15 * * * *'', ''SELECT public.cleanup_expired_otp_challenges();'');',
       SQLERRM;
 END;
 $$;

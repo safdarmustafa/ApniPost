@@ -23,6 +23,13 @@
     <string name="otp_resend">Resend OTP</string>
     <string name="otp_resend_in">Resend OTP in %1$ds</string>
     <string name="otp_verified">Verified successfully</string>
+    <string name="profile_setup_title">Complete your profile</string>
+    <string name="profile_setup_subtitle">Tell us a little about yourself.</string>
+    <string name="profile_setup_choose_photo">Choose Photo</string>
+    <string name="profile_setup_name_label">Your Name</string>
+    <string name="profile_setup_name_error">Please enter your name</string>
+    <string name="profile_setup_continue">Continue</string>
+    <string name="profile_setup_photo_content_description">Profile photo</string>
     <string name="home_title">Home</string>
     <string name="home_profile_content_description">Profile</string>
     <string name="home_search_label">Search</string>

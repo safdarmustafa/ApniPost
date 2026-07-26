@@ -51,7 +51,6 @@ import com.example.apnipost.features.auth.presentation.common.AuthScreenTitle
 import com.example.apnipost.features.auth.presentation.common.LoginFooter
 
 private val ColorError = Color(0xFFD32F2F)
-private val ColorSuccess = Color(0xFF2E7D32)
 private val ButtonCornerRadius = 12.dp
 private val ButtonHeight = 52.dp
 
@@ -68,7 +67,6 @@ fun OtpScreen(
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
     errorMessage: String? = null,
-    isVerified: Boolean = false,
     resendSecondsRemaining: Int = 0,
     onResendClick: () -> Unit = {},
     onLanguageClick: () -> Unit = {},
@@ -94,7 +92,7 @@ fun OtpScreen(
         OtpCodeField(
             otp = otp,
             onOtpChange = onOtpChange,
-            enabled = !isLoading && !isVerified,
+            enabled = !isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
@@ -111,23 +109,11 @@ fun OtpScreen(
             )
         }
 
-        if (isVerified) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.otp_verified),
-                color = ColorSuccess,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
         Spacer(modifier = Modifier.height(20.dp))
 
         VerifyButton(
             onClick = onVerifyClick,
-            enabled = isVerifyEnabled && !isVerified,
+            enabled = isVerifyEnabled,
             isLoading = isLoading,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -136,7 +122,7 @@ fun OtpScreen(
 
         ResendRow(
             resendSecondsRemaining = resendSecondsRemaining,
-            enabled = resendSecondsRemaining <= 0 && !isLoading && !isVerified,
+            enabled = resendSecondsRemaining <= 0 && !isLoading,
             onResendClick = onResendClick,
             modifier = Modifier.fillMaxWidth(),
         )

@@ -53,7 +53,8 @@ class AuthViewModel(
             it.copy(
                 otp = filtered,
                 errorMessage = "",
-                isVerified = false,
+                navigateToHome = false,
+                navigateToProfileSetup = false,
             )
         }
     }
@@ -115,18 +116,42 @@ class AuthViewModel(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = "", isVerified = false) }
-            repository.verifyOtp(phone, otp)
-                .onSuccess {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = "",
+                    navigateToHome = false,
+                    navigateToProfileSetup = false,
+                )
+            }
+
+            val verifyResult = repository.verifyOtp(phone, otp)
+            if (verifyResult.isFailure) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = verifyResult.exceptionOrNull().toUserMessage(),
+                    )
+                }
+                return@launch
+            }
+
+            // Keep loading while complete-login runs.
+            repository.completeLogin(phone)
+                .onSuccess { data ->
                     _uiState.update {
-                        it.copy(isLoading = false, isVerified = true, errorMessage = "")
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "",
+                            navigateToHome = !data.isNewUser,
+                            navigateToProfileSetup = data.isNewUser,
+                        )
                     }
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            isVerified = false,
                             errorMessage = error.toUserMessage(),
                         )
                     }
@@ -136,12 +161,27 @@ class AuthViewModel(
 
     fun resendOtp() {
         if (!_uiState.value.canResend) return
-        _uiState.update { it.copy(otp = "", isVerified = false) }
+        _uiState.update {
+            it.copy(
+                otp = "",
+                navigateToHome = false,
+                navigateToProfileSetup = false,
+            )
+        }
         sendOtp()
     }
 
     fun consumeOtpSent() {
         _uiState.update { it.copy(otpSent = false) }
+    }
+
+    fun consumeNavigation() {
+        _uiState.update {
+            it.copy(
+                navigateToHome = false,
+                navigateToProfileSetup = false,
+            )
+        }
     }
 
     private fun startResendCountdown() {
@@ -157,9 +197,9 @@ class AuthViewModel(
         }
     }
 
-    private fun Throwable.toUserMessage(): String {
+    private fun Throwable?.toUserMessage(): String {
         return (this as? AuthException)?.message
-            ?: message
+            ?: this?.message
             ?: "Something went wrong. Please try again."
     }
 
