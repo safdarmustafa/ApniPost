@@ -1,0 +1,32 @@
+package com.example.apnipost.features.auth.data.remote
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+@Serializable
+data class SendOtpRequest(
+    val phone: String,
+)
+
+@Serializable
+data class VerifyOtpRequest(
+    val phone: String,
+    val otp: String,
+)
+
+/**
+ * Matches the Edge Function envelope from `_shared/response.ts`.
+ */
+@Serializable
+data class AuthApiEnvelope(
+    val success: Boolean,
+    val message: String = "",
+    val data: JsonObject? = null,
+    val error: AuthApiError? = null,
+)
+
+@Serializable
+data class AuthApiError(
+    val code: String = "",
+    val details: String = "",
+)

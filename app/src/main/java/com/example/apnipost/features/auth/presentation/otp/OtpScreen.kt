@@ -2,17 +2,23 @@ package com.example.apnipost.features.auth.presentation.otp
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,14 +39,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.apnipost.R
 import com.example.apnipost.core.theme.ApniPostTheme
+import com.example.apnipost.core.theme.AuthGradientBottom
 import com.example.apnipost.core.theme.AuthLink
 import com.example.apnipost.core.theme.AuthOtpBorder
+import com.example.apnipost.core.theme.AuthTextMuted
 import com.example.apnipost.core.theme.AuthTextPrimary
 import com.example.apnipost.features.auth.presentation.common.AuthLogo
 import com.example.apnipost.features.auth.presentation.common.AuthScreenScaffold
 import com.example.apnipost.features.auth.presentation.common.AuthScreenSubtitle
 import com.example.apnipost.features.auth.presentation.common.AuthScreenTitle
 import com.example.apnipost.features.auth.presentation.common.LoginFooter
+
+private val ColorError = Color(0xFFD32F2F)
+private val ColorSuccess = Color(0xFF2E7D32)
+private val ButtonCornerRadius = 12.dp
+private val ButtonHeight = 52.dp
 
 /**
  * Stateless OTP verification screen.
@@ -53,11 +66,15 @@ fun OtpScreen(
     onVerifyClick: () -> Unit,
     isVerifyEnabled: Boolean,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
+    isVerified: Boolean = false,
+    resendSecondsRemaining: Int = 0,
+    onResendClick: () -> Unit = {},
     onLanguageClick: () -> Unit = {},
     onTermsClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
 ) {
-    // Design has no verify CTA; [onVerifyClick] / [isVerifyEnabled] stay for parent wiring.
     AuthScreenScaffold(
         onLanguageClick = onLanguageClick,
         modifier = modifier,
@@ -77,12 +94,54 @@ fun OtpScreen(
         OtpCodeField(
             otp = otp,
             onOtpChange = onOtpChange,
+            enabled = !isLoading && !isVerified,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp),
         )
 
-        Spacer(modifier = Modifier.height(36.dp))
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = errorMessage,
+                color = ColorError,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (isVerified) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.otp_verified),
+                color = ColorSuccess,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        VerifyButton(
+            onClick = onVerifyClick,
+            enabled = isVerifyEnabled && !isVerified,
+            isLoading = isLoading,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        ResendRow(
+            resendSecondsRemaining = resendSecondsRemaining,
+            enabled = resendSecondsRemaining <= 0 && !isLoading && !isVerified,
+            onResendClick = onResendClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
 
         LoginFooter(
             onTermsClick = onTermsClick,
@@ -92,11 +151,83 @@ fun OtpScreen(
 }
 
 @Composable
+private fun VerifyButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isEnabled = enabled && !isLoading
+
+    Button(
+        onClick = onClick,
+        enabled = isEnabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(ButtonHeight),
+        shape = RoundedCornerShape(ButtonCornerRadius),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AuthGradientBottom,
+            contentColor = Color.White,
+            disabledContainerColor = AuthGradientBottom.copy(alpha = 0.4f),
+            disabledContentColor = Color.White.copy(alpha = 0.8f),
+        ),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = Color.White,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.otp_verify),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResendRow(
+    resendSecondsRemaining: Int,
+    enabled: Boolean,
+    onResendClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        if (resendSecondsRemaining > 0) {
+            Text(
+                text = stringResource(R.string.otp_resend_in, resendSecondsRemaining),
+                color = AuthTextMuted,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.otp_resend),
+                color = if (enabled) AuthLink else AuthTextMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clickable(enabled = enabled, onClick = onResendClick),
+            )
+        }
+    }
+}
+
+@Composable
 private fun OtpCodeField(
     otp: String,
     onOtpChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     otpLength: Int = 6,
+    enabled: Boolean = true,
 ) {
     BasicTextField(
         value = otp,
@@ -105,6 +236,7 @@ private fun OtpCodeField(
             onOtpChange(filtered)
         },
         modifier = modifier,
+        enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
         singleLine = true,
         cursorBrush = SolidColor(AuthLink),
@@ -117,7 +249,7 @@ private fun OtpCodeField(
                     val char = otp.getOrNull(index)?.toString().orEmpty()
                     OtpDigitBox(
                         digit = char,
-                        isFocused = otp.length == index,
+                        isFocused = enabled && otp.length == index,
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(1f),
@@ -167,6 +299,7 @@ private fun OtpScreenPreview() {
             onOtpChange = { otp = it },
             onVerifyClick = {},
             isVerifyEnabled = otp.length == 4,
+            resendSecondsRemaining = 25,
         )
     }
 }
@@ -180,6 +313,7 @@ private fun OtpScreenEmptyPreview() {
             onOtpChange = {},
             onVerifyClick = {},
             isVerifyEnabled = false,
+            resendSecondsRemaining = 0,
         )
     }
 }

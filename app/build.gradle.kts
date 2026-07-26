@@ -1,6 +1,27 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+// local.properties is not exposed via project.findProperty(); load it explicitly
+// so BuildConfig gets SUPABASE_URL / SUPABASE_ANON_KEY used by SupabaseProvider.
+val localProperties = Properties().apply {
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) {
+        localFile.inputStream().use { load(it) }
+    }
+}
+
+fun supabaseProperty(name: String): String {
+    val raw = (project.findProperty(name) as String?)
+        ?: localProperties.getProperty(name)
+        ?: ""
+    return raw
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
 }
 
 android {
@@ -18,6 +39,18 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField(
+            "String",
+            "SUPABASE_URL",
+            "\"${supabaseProperty("SUPABASE_URL")}\""
+        )
+
+        buildConfigField(
+            "String",
+            "SUPABASE_ANON_KEY",
+            "\"${supabaseProperty("SUPABASE_ANON_KEY")}\""
+        )
     }
 
     buildTypes {
@@ -32,18 +65,21 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-
     buildFeatures {
         compose = true
+
+        // Hindi: BuildConfig constants generate karega.
+        buildConfig = true
     }
 }
 
 dependencies {
 
     // Compose BOM
+    // Hindi: Compose ki sabhi libraries ki same version maintain karta hai.
     implementation(platform(libs.androidx.compose.bom))
 
-    // Compose
+    // Compose UI
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
@@ -55,23 +91,46 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
 
-    // Navigation ke leye
+    // Navigation
+    // Hindi: Screen navigation ke liye.
     implementation(libs.androidx.navigation.compose)
 
-    // ViewModel Compose ka
+    // ViewModel
+    // Hindi: UI state manage karne ke liye.
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // DataStore
+    // Hindi: Local preferences aur session save karne ke liye.
     implementation(libs.androidx.datastore)
 
     // Coil
+    // Hindi: Images load karne ke liye.
     implementation(libs.coil.compose)
 
     // Coroutines
+    // Hindi: Async operations ke liye.
     implementation(libs.kotlinx.coroutines.android)
 
     // Kotlin Serialization
+    // Hindi: JSON parsing ke liye.
     implementation(libs.kotlinx.serialization.json)
+
+    // =========================
+    // Supabase
+    // =========================
+
+    // Core Client
+    implementation(libs.supabase.core)
+
+    // Database (PostgREST)
+    implementation(libs.supabase.postgrest)
+
+    // Edge Functions
+    implementation(libs.supabase.functions)
+
+    // HTTP Client
+    implementation(libs.ktor.client.okhttp)
 
     // Testing
     testImplementation(libs.junit)

@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Internet Permission -->
+    <!-- Hindi: Supabase aur backend APIs se communicate karne ke liye -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Check Network State -->
+    <!-- Hindi: Internet available hai ya nahi, ye check karne ke liye -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
 
     <uses-permission

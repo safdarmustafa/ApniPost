@@ -6,7 +6,9 @@ sealed class Screen(val route: String) {
 
     data object Login : Screen("login")
 
-    data object Otp : Screen("otp")
+    data object Otp : Screen("otp/{phoneNumber}") {
+        fun createRoute(phoneNumber: String): String = "otp/$phoneNumber"
+    }
 
     data object Home : Screen("home")
 }

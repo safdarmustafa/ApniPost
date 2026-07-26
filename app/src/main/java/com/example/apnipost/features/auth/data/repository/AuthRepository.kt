@@ -1,0 +1,115 @@
+package com.example.apnipost.features.auth.data.repository
+
+import com.example.apnipost.core.network.SupabaseProvider
+import com.example.apnipost.features.auth.data.remote.AuthApiEnvelope
+import com.example.apnipost.features.auth.data.remote.SendOtpRequest
+import com.example.apnipost.features.auth.data.remote.VerifyOtpRequest
+import io.github.jan.supabase.exceptions.HttpRequestException
+import io.github.jan.supabase.exceptions.RestException
+import io.github.jan.supabase.functions.functions
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Invokes auth Edge Functions and maps responses to [Result].
+ * No UI / Compose dependencies.
+ */
+class AuthRepository(
+    private val json: Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    },
+) {
+
+    suspend fun sendOtp(phone: String): Result<Unit> {
+        return invokeFunction(
+            functionName = FUNCTION_SEND_OTP,
+            body = json.encodeToString(SendOtpRequest.serializer(), SendOtpRequest(phone = phone)),
+        ) { envelope ->
+            if (envelope.success) {
+                Result.success(Unit)
+            } else {
+                Result.failure(AuthException(envelope.userMessage(), envelope.error?.code))
+            }
+        }
+    }
+
+    suspend fun verifyOtp(phone: String, otp: String): Result<Unit> {
+        return invokeFunction(
+            functionName = FUNCTION_VERIFY_OTP,
+            body = json.encodeToString(
+                VerifyOtpRequest.serializer(),
+                VerifyOtpRequest(phone = phone, otp = otp),
+            ),
+        ) { envelope ->
+            if (!envelope.success) {
+                return@invokeFunction Result.failure(
+                    AuthException(envelope.userMessage(), envelope.error?.code),
+                )
+            }
+            val verified = envelope.data
+                ?.get("verified")
+                ?.jsonPrimitive
+                ?.booleanOrNull == true
+            if (verified) {
+                Result.success(Unit)
+            } else {
+                Result.failure(AuthException("OTP verification failed."))
+            }
+        }
+    }
+
+    private suspend fun <T> invokeFunction(
+        functionName: String,
+        body: String,
+        mapSuccess: (AuthApiEnvelope) -> Result<T>,
+    ): Result<T> {
+        return try {
+            val response = SupabaseProvider.client.functions.invoke(functionName) {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+            val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), response.bodyAsText())
+            mapSuccess(envelope)
+        } catch (e: RestException) {
+            Result.failure(parseRestException(e))
+        } catch (e: HttpRequestException) {
+            Result.failure(AuthException(NETWORK_ERROR_MESSAGE))
+        } catch (e: Exception) {
+            Result.failure(AuthException(e.message ?: NETWORK_ERROR_MESSAGE))
+        }
+    }
+
+    private fun parseRestException(exception: RestException): AuthException {
+        val raw = exception.error.trim()
+        if (raw.isEmpty()) {
+            return AuthException(NETWORK_ERROR_MESSAGE)
+        }
+        return try {
+            val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), raw)
+            AuthException(envelope.userMessage(), envelope.error?.code)
+        } catch (_: Exception) {
+            AuthException(raw.takeIf { it.length < 200 } ?: NETWORK_ERROR_MESSAGE)
+        }
+    }
+
+    private fun AuthApiEnvelope.userMessage(): String {
+        return message.ifBlank { error?.details?.ifBlank { null } ?: "Something went wrong." }
+    }
+
+    companion object {
+        private const val FUNCTION_SEND_OTP = "send-otp"
+        private const val FUNCTION_VERIFY_OTP = "verify-otp"
+        private const val NETWORK_ERROR_MESSAGE = "Network error. Please check your connection."
+    }
+}
+
+class AuthException(
+    message: String,
+    val code: String? = null,
+) : Exception(message)

@@ -20,6 +20,9 @@
     <string name="otp_label">OTP</string>
     <string name="otp_placeholder">Enter OTP</string>
     <string name="otp_verify">Verify</string>
+    <string name="otp_resend">Resend OTP</string>
+    <string name="otp_resend_in">Resend OTP in %1$ds</string>
+    <string name="otp_verified">Verified successfully</string>
     <string name="home_title">Home</string>
     <string name="home_profile_content_description">Profile</string>
     <string name="home_search_label">Search</string>

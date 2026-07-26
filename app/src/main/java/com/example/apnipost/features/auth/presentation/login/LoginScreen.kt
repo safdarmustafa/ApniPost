@@ -58,6 +58,7 @@ fun LoginScreen(
     modifier: Modifier = Modifier,
     isContinueEnabled: Boolean = true,
     isLoading: Boolean = false,
+    errorMessage: String? = null,
     countryCode: String = "+91",
     onCountryCodeClick: () -> Unit = {},
     onLanguageClick: () -> Unit = {},
@@ -85,8 +86,20 @@ fun LoginScreen(
             onPhoneNumberChange = onPhoneNumberChange,
             countryCode = countryCode,
             onCountryCodeClick = onCountryCodeClick,
+            isError = !errorMessage.isNullOrBlank(),
+            enabled = !isLoading,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = errorMessage,
+                color = ColorError,
+                fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         Spacer(modifier = Modifier.height(20.dp))
 
