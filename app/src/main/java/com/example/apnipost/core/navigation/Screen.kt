@@ -14,5 +14,7 @@ sealed class Screen(val route: String) {
         fun createRoute(phoneNumber: String): String = "profile-setup/$phoneNumber"
     }
 
+    data object Profile : Screen("profile")
+
     data object Home : Screen("home")
 }

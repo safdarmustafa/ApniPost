@@ -26,6 +26,7 @@ import com.example.apnipost.features.auth.presentation.otp.OtpScreen
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupScreen
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupViewModel
 import com.example.apnipost.features.home.presentation.HomeScreen
+import com.example.apnipost.features.profile.presentation.ProfileScreen
 import com.example.apnipost.features.splash.presentation.SplashScreen
 import kotlinx.coroutines.launch
 
@@ -67,17 +68,14 @@ fun AppNavHost() {
             val viewModel: AuthViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(uiState.otpSent, uiState.normalizedPhone) {
-                if (uiState.otpSent && uiState.normalizedPhone.isNotBlank()) {
-                    navController.navigate(Screen.Otp.createRoute(uiState.normalizedPhone))
-                    viewModel.consumeOtpSent()
-                }
-            }
-
             LoginScreen(
                 phoneNumber = uiState.phoneNumber,
                 onPhoneNumberChange = viewModel::onPhoneNumberChange,
-                onContinueClick = viewModel::sendOtp,
+                onContinueClick = {
+                    if (uiState.isPhoneValid) {
+                        navController.navigate(Screen.Otp.createRoute(uiState.normalizedPhone))
+                    }
+                },
                 isContinueEnabled = uiState.isPhoneValid && !uiState.isLoading,
                 isLoading = uiState.isLoading,
                 errorMessage = uiState.errorMessage.ifBlank { null },
@@ -192,7 +190,6 @@ fun AppNavHost() {
         }
 
         composable(Screen.Home.route) {
-            val scope = rememberCoroutineScope()
             val session by sessionManager.sessionFlow()
                 .collectAsStateWithLifecycle(initialValue = null)
             val sessionPhotoUri = remember(session?.profilePhoto) {
@@ -204,7 +201,26 @@ fun AppNavHost() {
             HomeScreen(
                 sessionDisplayName = session?.name.orEmpty(),
                 sessionProfilePhotoUri = sessionPhotoUri,
-                onProfileClick = {},
+                onProfileClick = {
+                    navController.navigate(Screen.Profile.route)
+                },
+            )
+        }
+
+        composable(Screen.Profile.route) {
+            val scope = rememberCoroutineScope()
+            val session by sessionManager.sessionFlow()
+                .collectAsStateWithLifecycle(initialValue = null)
+            val sessionPhotoUri = remember(session?.profilePhoto) {
+                session?.profilePhoto
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            }
+
+            ProfileScreen(
+                name = session?.name.orEmpty(),
+                phone = session?.phone.orEmpty(),
+                profilePhotoUri = sessionPhotoUri,
                 onLogoutClick = {
                     scope.launch {
                         sessionManager.logout()

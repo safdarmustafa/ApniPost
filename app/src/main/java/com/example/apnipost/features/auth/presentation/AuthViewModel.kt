@@ -34,7 +34,8 @@ class AuthViewModel(
 
     init {
         if (startResendTimer && initialPhone.isNotBlank()) {
-            startResendCountdown()
+            // Same path as Resend: OTP screen owns the send-otp call.
+            sendOtp()
         }
     }
 
@@ -63,6 +64,8 @@ class AuthViewModel(
     }
 
     fun sendOtp() {
+        if (_uiState.value.isLoading) return
+
         val phone = _uiState.value.normalizedPhone.ifBlank {
             normalizeIndianPhone(_uiState.value.phoneNumber).orEmpty()
         }

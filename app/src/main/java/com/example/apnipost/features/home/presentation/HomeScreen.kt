@@ -86,7 +86,6 @@ private val CardCornerRadius = 16.dp
 fun HomeScreen(
     modifier: Modifier = Modifier,
     onProfileClick: () -> Unit = {},
-    onLogoutClick: () -> Unit = {},
     /** Restored session display name from [SessionManager]. */
     sessionDisplayName: String = "",
     /** Restored session profile photo URI string from [SessionManager]. */
@@ -283,7 +282,6 @@ fun HomeScreen(
         topBar = {
             HomeTopBar(
                 onProfileClick = onProfileClick,
-                onLogoutClick = onLogoutClick,
             )
         },
     ) { innerPadding ->
@@ -413,7 +411,6 @@ private fun ChangePhotoBottomSheetContent(
 @Composable
 private fun HomeTopBar(
     onProfileClick: () -> Unit,
-    onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -437,33 +434,21 @@ private fun HomeTopBar(
                 fontWeight = FontWeight.Bold,
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .clickable(onClick = onProfileClick),
+                contentAlignment = Alignment.Center,
             ) {
-                TextButton(onClick = onLogoutClick) {
-                    Text(
-                        text = stringResource(R.string.home_logout),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        .clickable(onClick = onProfileClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = stringResource(R.string.home_profile_content_description),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = stringResource(R.string.home_profile_content_description),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(24.dp),
+                )
             }
         }
     }
