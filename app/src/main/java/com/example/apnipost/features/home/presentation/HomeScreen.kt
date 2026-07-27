@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +43,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.apnipost.R
+import com.example.apnipost.core.image.rememberImageSelectionLauncher
 import com.example.apnipost.core.theme.ApniPostTheme
 import com.example.apnipost.features.editor.presentation.EditorPreview
 import com.example.apnipost.features.editor.presentation.PhotoShape
@@ -96,8 +95,6 @@ fun HomeScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(categories.first()) }
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var selectedUserPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var cropSourceUri by remember { mutableStateOf<Uri?>(null) }
-    var cropSourceFromGallery by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -108,19 +105,15 @@ fun HomeScreen(
     val resolvedProfileImage: Any =
         selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy
 
-    val galleryPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        showPhotoSheet = false
-        if (uri != null) {
-            cropSourceFromGallery = true
-            cropSourceUri = uri
-        } else if (cropSourceUri != null && cropSourceFromGallery) {
-            // Gallery dismissed after Crop Cancel — now safe to leave crop.
-            cropSourceUri = null
-            cropSourceFromGallery = false
-        }
-    }
+    val imagePickerCrop = rememberImageSelectionLauncher(
+        onImageReady = { readyUri ->
+            selectedUserPhotoUri = readyUri
+            showPhotoSheet = false
+        },
+        onPickerDismissedWithoutSelection = {
+            showPhotoSheet = false
+        },
+    )
 
     val cameraCaptureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
@@ -129,8 +122,7 @@ fun HomeScreen(
         val capturedUri = pendingCameraUri
         pendingCameraUri = null
         if (success && capturedUri != null) {
-            cropSourceFromGallery = false
-            cropSourceUri = capturedUri
+            imagePickerCrop.startCrop(capturedUri)
         }
     }
 
@@ -329,41 +321,12 @@ fun HomeScreen(
             ChangePhotoBottomSheetContent(
                 onTakePhotoClick = { onTakePhotoClick() },
                 onChooseFromLibraryClick = {
-                    galleryPickerLauncher.launch(
-                        PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
+                    imagePickerCrop.launchGallery()
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 32.dp),
-            )
-        }
-    }
-
-    cropSourceUri?.let { sourceUri ->
-        key(sourceUri) {
-            CropPhotoScreen(
-                sourceUri = sourceUri,
-                onCancel = {
-                    if (cropSourceFromGallery) {
-                        // Keep crop visible under the picker so Home never flashes.
-                        galleryPickerLauncher.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                            ),
-                        )
-                    } else {
-                        cropSourceUri = null
-                    }
-                },
-                onChoose = { croppedUri ->
-                    selectedUserPhotoUri = croppedUri
-                    cropSourceUri = null
-                    cropSourceFromGallery = false
-                },
             )
         }
     }

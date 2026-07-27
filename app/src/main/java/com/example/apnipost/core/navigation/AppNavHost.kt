@@ -26,6 +26,8 @@ import com.example.apnipost.features.auth.presentation.otp.OtpScreen
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupScreen
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupViewModel
 import com.example.apnipost.features.home.presentation.HomeScreen
+import com.example.apnipost.features.profile.presentation.EditProfileScreen
+import com.example.apnipost.features.profile.presentation.EditProfileViewModel
 import com.example.apnipost.features.profile.presentation.ProfileScreen
 import com.example.apnipost.features.splash.presentation.SplashScreen
 import kotlinx.coroutines.launch
@@ -221,6 +223,9 @@ fun AppNavHost() {
                 name = session?.name.orEmpty(),
                 phone = session?.phone.orEmpty(),
                 profilePhotoUri = sessionPhotoUri,
+                onEditProfileClick = {
+                    navController.navigate(Screen.EditProfile.route)
+                },
                 onLogoutClick = {
                     scope.launch {
                         sessionManager.logout()
@@ -232,6 +237,43 @@ fun AppNavHost() {
                         }
                     }
                 },
+            )
+        }
+
+        composable(Screen.EditProfile.route) {
+            val session by sessionManager.sessionFlow()
+                .collectAsStateWithLifecycle(initialValue = null)
+            val initialPhotoUri = remember(session?.profilePhoto) {
+                session?.profilePhoto
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            }
+            val viewModel: EditProfileViewModel = viewModel(
+                factory = EditProfileViewModel.Factory(
+                    initialName = session?.name.orEmpty(),
+                    initialPhotoUri = initialPhotoUri,
+                    sessionManager = sessionManager,
+                ),
+            )
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(uiState.isSuccess) {
+                if (uiState.isSuccess) {
+                    navController.popBackStack()
+                    viewModel.consumeSuccess()
+                }
+            }
+
+            EditProfileScreen(
+                name = uiState.name,
+                photoUri = uiState.photoUri,
+                isSaveEnabled = uiState.isSaveEnabled,
+                showNameError = uiState.showNameError,
+                isLoading = uiState.isLoading,
+                errorMessage = uiState.errorMessage.ifBlank { null },
+                onNameChange = viewModel::onNameChange,
+                onPhotoSelected = viewModel::onPhotoSelected,
+                onSaveClick = viewModel::onSave,
             )
         }
     }

@@ -63,4 +63,13 @@
     <string name="profile_logout">Logout</string>
     <string name="profile_delete_account">Delete Account</string>
     <string name="profile_version_format">Version %1$s (%2$d)</string>
+    <string name="edit_profile_title">Edit Profile</string>
+    <string name="edit_profile_subtitle">Update your name and photo</string>
+    <string name="edit_profile_name_label">Name</string>
+    <string name="edit_profile_phone_label">Phone Number</string>
+    <string name="edit_profile_phone_helper">Phone number cannot be changed</string>
+    <string name="edit_profile_change_photo">Change Photo</string>
+    <string name="edit_profile_save">Save</string>
+    <string name="edit_profile_name_error">Please enter your name</string>
+    <string name="edit_profile_photo_content_description">Profile photo</string>
 </resources>

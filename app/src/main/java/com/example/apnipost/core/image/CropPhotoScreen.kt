@@ -1,4 +1,4 @@
-package com.example.apnipost.features.home.presentation
+package com.example.apnipost.core.image
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -53,8 +53,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Fullscreen circular crop after gallery selection.
+ * Fullscreen circular crop after gallery (or camera) selection.
  * Cancel keeps the previous photo; Choose writes a cropped file Uri.
+ * Shared by Home and Edit Profile — no upload or session updates.
  */
 @Composable
 fun CropPhotoScreen(

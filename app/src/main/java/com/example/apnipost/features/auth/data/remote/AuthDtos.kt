@@ -38,6 +38,17 @@ data class CreateProfileData(
 )
 
 @Serializable
+data class UpdateProfileRequest(
+    val phone: String,
+    val name: String,
+)
+
+@Serializable
+data class UpdateProfileData(
+    val user: AuthUserDto,
+)
+
+@Serializable
 data class AuthUserDto(
     val id: Long,
     val phone: String,

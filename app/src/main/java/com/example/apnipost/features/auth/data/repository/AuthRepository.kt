@@ -8,6 +8,8 @@ import com.example.apnipost.features.auth.data.remote.CompleteLoginRequest
 import com.example.apnipost.features.auth.data.remote.CreateProfileData
 import com.example.apnipost.features.auth.data.remote.CreateProfileRequest
 import com.example.apnipost.features.auth.data.remote.SendOtpRequest
+import com.example.apnipost.features.auth.data.remote.UpdateProfileData
+import com.example.apnipost.features.auth.data.remote.UpdateProfileRequest
 import com.example.apnipost.features.auth.data.remote.VerifyOtpRequest
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
@@ -134,6 +136,37 @@ class AuthRepository(
         }
     }
 
+    suspend fun updateProfile(
+        phone: String,
+        name: String,
+    ): Result<AuthUserDto> {
+        return invokeFunction(
+            functionName = FUNCTION_UPDATE_PROFILE,
+            body = json.encodeToString(
+                UpdateProfileRequest.serializer(),
+                UpdateProfileRequest(phone = phone, name = name),
+            ),
+        ) { envelope ->
+            if (!envelope.success) {
+                return@invokeFunction Result.failure(
+                    AuthException(envelope.userMessage(), envelope.error?.code),
+                )
+            }
+            val dataJson = envelope.data
+                ?: return@invokeFunction Result.failure(
+                    AuthException("Invalid update-profile response."),
+                )
+            try {
+                val data = json.decodeFromJsonElement(UpdateProfileData.serializer(), dataJson)
+                Result.success(data.user)
+            } catch (e: Exception) {
+                Result.failure(
+                    AuthException(e.message ?: "Invalid update-profile response."),
+                )
+            }
+        }
+    }
+
     private suspend fun <T> invokeFunction(
         functionName: String,
         body: String,
@@ -177,6 +210,7 @@ class AuthRepository(
         private const val FUNCTION_VERIFY_OTP = "verify-otp"
         private const val FUNCTION_COMPLETE_LOGIN = "complete-login"
         private const val FUNCTION_CREATE_PROFILE = "create-profile"
+        private const val FUNCTION_UPDATE_PROFILE = "update-profile"
         private const val NETWORK_ERROR_MESSAGE = "Network error. Please check your connection."
     }
 }
