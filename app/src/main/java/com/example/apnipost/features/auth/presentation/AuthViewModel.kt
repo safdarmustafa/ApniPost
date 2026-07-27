@@ -163,19 +163,7 @@ class AuthViewModel(
                             }
                             return@onSuccess
                         }
-                        val sessionToSave = user.toUserSession()
-                        com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                            "1_BEFORE_SAVE (complete-login)",
-                            sessionToSave.profilePhoto,
-                            "id=${sessionToSave.id} name='${sessionToSave.name}'",
-                        )
-                        manager.saveSession(sessionToSave)
-                        val roundTrip = manager.currentSession()
-                        com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                            "2_AFTER_DATASTORE_READ (complete-login)",
-                            roundTrip?.profilePhoto,
-                            "id=${roundTrip?.id} name='${roundTrip?.name}' isNull=${roundTrip == null}",
-                        )
+                        manager.saveSession(user.toUserSession())
                     }
 
                     _uiState.update {

@@ -48,13 +48,7 @@ fun AppNavHost() {
         composable(Screen.Splash.route) {
             SplashScreen(
                 hasValidSession = {
-                    val restored = sessionManager.currentSession()
-                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                        "3_SESSION_MANAGER_CURRENT (splash)",
-                        restored?.profilePhoto,
-                        "id=${restored?.id} name='${restored?.name}' isNull=${restored == null}",
-                    )
-                    restored != null
+                    sessionManager.currentSession() != null
                 },
                 onNavigateToLogin = {
                     navController.navigate(Screen.Login.route) {
@@ -205,19 +199,6 @@ fun AppNavHost() {
                 session?.profilePhoto
                     ?.takeIf { it.isNotBlank() }
                     ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            }
-
-            LaunchedEffect(session, sessionPhotoUri) {
-                com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                    "3_SESSION_MANAGER_FLOW (home)",
-                    session?.profilePhoto,
-                    "id=${session?.id} name='${session?.name}' isNull=${session == null}",
-                )
-                com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                    "4_HOME_UI_VALUES",
-                    session?.profilePhoto,
-                    "sessionProfilePhotoUri='$sessionPhotoUri' usingDummy=${sessionPhotoUri == null}",
-                )
             }
 
             HomeScreen(

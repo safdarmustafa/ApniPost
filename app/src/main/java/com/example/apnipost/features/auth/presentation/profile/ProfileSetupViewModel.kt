@@ -91,19 +91,7 @@ class ProfileSetupViewModel(
                 profilePhoto = profilePhoto,
             )
                 .onSuccess { user ->
-                    val sessionToSave = user.toUserSession()
-                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                        "1_BEFORE_SAVE (create-profile)",
-                        sessionToSave.profilePhoto,
-                        "id=${sessionToSave.id} name='${sessionToSave.name}' inputPhotoUri='${_uiState.value.photoUri}'",
-                    )
-                    sessionManager.saveSession(sessionToSave)
-                    val roundTrip = sessionManager.currentSession()
-                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                        "2_AFTER_DATASTORE_READ (create-profile)",
-                        roundTrip?.profilePhoto,
-                        "id=${roundTrip?.id} name='${roundTrip?.name}' isNull=${roundTrip == null}",
-                    )
+                    sessionManager.saveSession(user.toUserSession())
                     _uiState.update {
                         it.copy(
                             isLoading = false,

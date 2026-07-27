@@ -109,19 +109,6 @@ fun HomeScreen(
     val resolvedProfileImage: Any =
         selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy
 
-    androidx.compose.runtime.LaunchedEffect(
-        sessionDisplayName,
-        sessionProfilePhotoUri,
-        selectedUserPhotoUri,
-        resolvedDisplayName,
-    ) {
-        com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-            "4_HOME_SCREEN_RESOLVED",
-            sessionProfilePhotoUri?.toString(),
-            "sessionDisplayName='$sessionDisplayName' selectedUserPhotoUri='$selectedUserPhotoUri' selectedType=${com.example.apnipost.core.session.debug.SessionPhotoDebug.classify(selectedUserPhotoUri?.toString())} sessionPhotoType=${com.example.apnipost.core.session.debug.SessionPhotoDebug.classify(sessionProfilePhotoUri?.toString())} resolvedUsesDummy=${selectedUserPhotoUri == null && sessionProfilePhotoUri == null}",
-        )
-    }
-
     val galleryPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -376,11 +363,6 @@ fun HomeScreen(
                 },
                 onChoose = { croppedUri ->
                     selectedUserPhotoUri = croppedUri
-                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
-                        "HOME_CROP_SELECTED_NOT_SAVED_TO_SESSION",
-                        croppedUri.toString(),
-                        "only updates selectedUserPhotoUri Compose state; SessionManager.saveSession is NOT called",
-                    )
                     cropSourceUri = null
                     cropSourceFromGallery = false
                 },
