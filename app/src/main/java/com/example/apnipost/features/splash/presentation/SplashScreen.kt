@@ -26,24 +26,25 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.apnipost.R
 import com.example.apnipost.core.theme.ApniPostTheme
-import kotlinx.coroutines.delay
-
-private const val SplashDelayMs = 2_000L
 
 /**
- * Stateless splash screen.
- *
- * Displays the ApniPost branding, then notifies the parent via
- * [onNavigateToLogin] after a short delay. Navigation is owned by the caller.
+ * Splash screen that stays visible while the parent resolves the startup destination.
+ * Navigation is owned by the caller.
  */
 @Composable
 fun SplashScreen(
     onNavigateToLogin: () -> Unit,
+    onNavigateToHome: () -> Unit,
+    hasValidSession: suspend () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) {
-        delay(SplashDelayMs)
-        onNavigateToLogin()
+        val loggedIn = hasValidSession()
+        if (loggedIn) {
+            onNavigateToHome()
+        } else {
+            onNavigateToLogin()
+        }
     }
 
     Surface(
@@ -55,7 +56,6 @@ fun SplashScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Placeholder logo — replace with the real ApniPost asset later
             Image(
                 painter = painterResource(R.drawable.ic_launcher_foreground),
                 contentDescription = stringResource(R.string.splash_logo_content_description),
@@ -82,6 +82,10 @@ fun SplashScreen(
 @Composable
 private fun SplashScreenPreview() {
     ApniPostTheme {
-        SplashScreen(onNavigateToLogin = {})
+        SplashScreen(
+            onNavigateToLogin = {},
+            onNavigateToHome = {},
+            hasValidSession = { false },
+        )
     }
 }

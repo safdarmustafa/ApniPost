@@ -2,8 +2,10 @@ package com.example.apnipost.features.auth.data.repository
 
 import com.example.apnipost.core.network.SupabaseProvider
 import com.example.apnipost.features.auth.data.remote.AuthApiEnvelope
+import com.example.apnipost.features.auth.data.remote.AuthUserDto
 import com.example.apnipost.features.auth.data.remote.CompleteLoginData
 import com.example.apnipost.features.auth.data.remote.CompleteLoginRequest
+import com.example.apnipost.features.auth.data.remote.CreateProfileData
 import com.example.apnipost.features.auth.data.remote.CreateProfileRequest
 import com.example.apnipost.features.auth.data.remote.SendOtpRequest
 import com.example.apnipost.features.auth.data.remote.VerifyOtpRequest
@@ -100,7 +102,7 @@ class AuthRepository(
         phone: String,
         name: String,
         profilePhoto: String?,
-    ): Result<Unit> {
+    ): Result<AuthUserDto> {
         return invokeFunction(
             functionName = FUNCTION_CREATE_PROFILE,
             body = json.encodeToString(
@@ -112,10 +114,22 @@ class AuthRepository(
                 ),
             ),
         ) { envelope ->
-            if (envelope.success) {
-                Result.success(Unit)
-            } else {
-                Result.failure(AuthException(envelope.userMessage(), envelope.error?.code))
+            if (!envelope.success) {
+                return@invokeFunction Result.failure(
+                    AuthException(envelope.userMessage(), envelope.error?.code),
+                )
+            }
+            val dataJson = envelope.data
+                ?: return@invokeFunction Result.failure(
+                    AuthException("Invalid create-profile response."),
+                )
+            try {
+                val data = json.decodeFromJsonElement(CreateProfileData.serializer(), dataJson)
+                Result.success(data.user)
+            } catch (e: Exception) {
+                Result.failure(
+                    AuthException(e.message ?: "Invalid create-profile response."),
+                )
             }
         }
     }

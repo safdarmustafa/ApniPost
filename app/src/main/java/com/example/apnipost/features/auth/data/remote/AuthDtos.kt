@@ -33,6 +33,11 @@ data class CompleteLoginData(
 )
 
 @Serializable
+data class CreateProfileData(
+    val user: AuthUserDto,
+)
+
+@Serializable
 data class AuthUserDto(
     val id: Long,
     val phone: String,

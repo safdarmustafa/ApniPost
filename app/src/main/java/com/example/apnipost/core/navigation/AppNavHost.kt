@@ -1,11 +1,15 @@
 package com.example.apnipost.core.navigation
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -13,6 +17,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.apnipost.core.session.datastore.LocalSessionSource
+import com.example.apnipost.core.session.manager.SessionManager
+import com.example.apnipost.core.session.repository.SessionRepository
 import com.example.apnipost.features.auth.presentation.AuthViewModel
 import com.example.apnipost.features.auth.presentation.login.LoginScreen
 import com.example.apnipost.features.auth.presentation.otp.OtpScreen
@@ -20,10 +27,19 @@ import com.example.apnipost.features.auth.presentation.profile.ProfileSetupScree
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupViewModel
 import com.example.apnipost.features.home.presentation.HomeScreen
 import com.example.apnipost.features.splash.presentation.SplashScreen
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppNavHost() {
     val navController = rememberNavController()
+    val appContext = LocalContext.current.applicationContext
+    val sessionManager = remember(appContext) {
+        SessionManager(
+            sessionRepository = SessionRepository(
+                localSessionSource = LocalSessionSource(context = appContext),
+            ),
+        )
+    }
 
     NavHost(
         navController = navController,
@@ -31,8 +47,22 @@ fun AppNavHost() {
     ) {
         composable(Screen.Splash.route) {
             SplashScreen(
+                hasValidSession = {
+                    val restored = sessionManager.currentSession()
+                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                        "3_SESSION_MANAGER_CURRENT (splash)",
+                        restored?.profilePhoto,
+                        "id=${restored?.id} name='${restored?.name}' isNull=${restored == null}",
+                    )
+                    restored != null
+                },
                 onNavigateToLogin = {
                     navController.navigate(Screen.Login.route) {
+                        popUpTo(Screen.Splash.route) { inclusive = true }
+                    }
+                },
+                onNavigateToHome = {
+                    navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Splash.route) { inclusive = true }
                     }
                 },
@@ -75,6 +105,7 @@ fun AppNavHost() {
                 factory = AuthViewModel.Factory(
                     initialPhone = phoneNumber,
                     startResendTimer = true,
+                    sessionManager = sessionManager,
                 ),
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -125,7 +156,10 @@ fun AppNavHost() {
         ) { backStackEntry ->
             val phoneNumber = backStackEntry.arguments?.getString("phoneNumber").orEmpty()
             val viewModel: ProfileSetupViewModel = viewModel(
-                factory = ProfileSetupViewModel.Factory(phoneNumber = phoneNumber),
+                factory = ProfileSetupViewModel.Factory(
+                    phoneNumber = phoneNumber,
+                    sessionManager = sessionManager,
+                ),
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -164,8 +198,43 @@ fun AppNavHost() {
         }
 
         composable(Screen.Home.route) {
+            val scope = rememberCoroutineScope()
+            val session by sessionManager.sessionFlow()
+                .collectAsStateWithLifecycle(initialValue = null)
+            val sessionPhotoUri = remember(session?.profilePhoto) {
+                session?.profilePhoto
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            }
+
+            LaunchedEffect(session, sessionPhotoUri) {
+                com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                    "3_SESSION_MANAGER_FLOW (home)",
+                    session?.profilePhoto,
+                    "id=${session?.id} name='${session?.name}' isNull=${session == null}",
+                )
+                com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                    "4_HOME_UI_VALUES",
+                    session?.profilePhoto,
+                    "sessionProfilePhotoUri='$sessionPhotoUri' usingDummy=${sessionPhotoUri == null}",
+                )
+            }
+
             HomeScreen(
+                sessionDisplayName = session?.name.orEmpty(),
+                sessionProfilePhotoUri = sessionPhotoUri,
                 onProfileClick = {},
+                onLogoutClick = {
+                    scope.launch {
+                        sessionManager.logout()
+                        navController.navigate(Screen.Login.route) {
+                            popUpTo(navController.graph.id) {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                },
             )
         }
     }

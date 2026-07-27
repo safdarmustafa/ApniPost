@@ -86,6 +86,11 @@ private val CardCornerRadius = 16.dp
 fun HomeScreen(
     modifier: Modifier = Modifier,
     onProfileClick: () -> Unit = {},
+    onLogoutClick: () -> Unit = {},
+    /** Restored session display name from [SessionManager]. */
+    sessionDisplayName: String = "",
+    /** Restored session profile photo URI string from [SessionManager]. */
+    sessionProfilePhotoUri: Uri? = null,
     templates: List<Template> = DummyTemplates,
     categories: List<String> = DummyCategories,
 ) {
@@ -98,6 +103,24 @@ fun HomeScreen(
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val resolvedDisplayName = sessionDisplayName
+        .ifBlank { stringResource(R.string.auth_your_name) }
+    val resolvedProfileImage: Any =
+        selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy
+
+    androidx.compose.runtime.LaunchedEffect(
+        sessionDisplayName,
+        sessionProfilePhotoUri,
+        selectedUserPhotoUri,
+        resolvedDisplayName,
+    ) {
+        com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+            "4_HOME_SCREEN_RESOLVED",
+            sessionProfilePhotoUri?.toString(),
+            "sessionDisplayName='$sessionDisplayName' selectedUserPhotoUri='$selectedUserPhotoUri' selectedType=${com.example.apnipost.core.session.debug.SessionPhotoDebug.classify(selectedUserPhotoUri?.toString())} sessionPhotoType=${com.example.apnipost.core.session.debug.SessionPhotoDebug.classify(sessionProfilePhotoUri?.toString())} resolvedUsesDummy=${selectedUserPhotoUri == null && sessionProfilePhotoUri == null}",
+        )
+    }
 
     val galleryPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -172,12 +195,14 @@ fun HomeScreen(
             val success = withContext(Dispatchers.IO) {
                 runCatching {
                     val templateImageRes = resolveDrawableRes(context, template.thumbnail)
-                    val profileModel: Any = selectedUserPhotoUri ?: R.drawable.profile_dummy
+                    val profileModel: Any = selectedUserPhotoUri
+                        ?: sessionProfilePhotoUri
+                        ?: R.drawable.profile_dummy
                     val bitmap = renderTemplateBitmap(
                         context = context,
                         templateImageRes = templateImageRes,
                         profileImageModel = profileModel,
-                        displayName = "Saif Raza",
+                        displayName = resolvedDisplayName,
                         renderConfig = template.renderConfig,
                     )
                     saveBitmapToMediaStore(
@@ -216,12 +241,14 @@ fun HomeScreen(
             val shareUri = withContext(Dispatchers.IO) {
                 runCatching {
                     val templateImageRes = resolveDrawableRes(context, template.thumbnail)
-                    val profileModel: Any = selectedUserPhotoUri ?: R.drawable.profile_dummy
+                    val profileModel: Any = selectedUserPhotoUri
+                        ?: sessionProfilePhotoUri
+                        ?: R.drawable.profile_dummy
                     val bitmap = renderTemplateBitmap(
                         context = context,
                         templateImageRes = templateImageRes,
                         profileImageModel = profileModel,
-                        displayName = "Saif Raza",
+                        displayName = resolvedDisplayName,
                         renderConfig = template.renderConfig,
                     )
                     val file = File(context.cacheDir, "whatsapp_share_${template.id}.png")
@@ -267,7 +294,10 @@ fun HomeScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            HomeTopBar(onProfileClick = onProfileClick)
+            HomeTopBar(
+                onProfileClick = onProfileClick,
+                onLogoutClick = onLogoutClick,
+            )
         },
     ) { innerPadding ->
         Column(
@@ -295,7 +325,8 @@ fun HomeScreen(
                 ) { template ->
                     TemplateCard(
                         template = template,
-                        profileImageModel = selectedUserPhotoUri ?: R.drawable.profile_dummy,
+                        profileImageModel = resolvedProfileImage,
+                        displayName = resolvedDisplayName,
                         onWhatsappShareClick = { shareTemplateToWhatsApp(template) },
                         onDownloadClick = { downloadTemplate(template) },
                         onChangeYourPhotoClick = { showPhotoSheet = true },
@@ -345,6 +376,11 @@ fun HomeScreen(
                 },
                 onChoose = { croppedUri ->
                     selectedUserPhotoUri = croppedUri
+                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                        "HOME_CROP_SELECTED_NOT_SAVED_TO_SESSION",
+                        croppedUri.toString(),
+                        "only updates selectedUserPhotoUri Compose state; SessionManager.saveSession is NOT called",
+                    )
                     cropSourceUri = null
                     cropSourceFromGallery = false
                 },
@@ -395,6 +431,7 @@ private fun ChangePhotoBottomSheetContent(
 @Composable
 private fun HomeTopBar(
     onProfileClick: () -> Unit,
+    onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -418,21 +455,33 @@ private fun HomeTopBar(
                 fontWeight = FontWeight.Bold,
             )
 
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .clickable(onClick = onProfileClick),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = stringResource(R.string.home_profile_content_description),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(24.dp),
-                )
+                TextButton(onClick = onLogoutClick) {
+                    Text(
+                        text = stringResource(R.string.home_logout),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable(onClick = onProfileClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = stringResource(R.string.home_profile_content_description),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
         }
     }
@@ -464,6 +513,7 @@ private fun CategoryChipsRow(
 private fun TemplateCard(
     template: Template,
     profileImageModel: Any,
+    displayName: String,
     onWhatsappShareClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onChangeYourPhotoClick: () -> Unit,
@@ -485,7 +535,7 @@ private fun TemplateCard(
                 EditorPreview(
                     templateImageRes = templateImageRes,
                     profileImageModel = profileImageModel,
-                    displayName = "Saif Raza",
+                    displayName = displayName,
                     renderConfig = template.renderConfig,
                     modifier = Modifier.fillMaxWidth(),
                 )

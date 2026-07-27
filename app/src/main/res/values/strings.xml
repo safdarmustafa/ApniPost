@@ -32,6 +32,7 @@
     <string name="profile_setup_photo_content_description">Profile photo</string>
     <string name="home_title">Home</string>
     <string name="home_profile_content_description">Profile</string>
+    <string name="home_logout">Logout</string>
     <string name="home_search_label">Search</string>
     <string name="home_search_placeholder">Search templates</string>
     <string name="home_empty_results">No templates found</string>

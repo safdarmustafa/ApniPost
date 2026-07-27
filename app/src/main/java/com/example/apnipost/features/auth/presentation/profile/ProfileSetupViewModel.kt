@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.apnipost.core.session.manager.SessionManager
+import com.example.apnipost.features.auth.data.remote.toUserSession
 import com.example.apnipost.features.auth.data.repository.AuthException
 import com.example.apnipost.features.auth.data.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +32,7 @@ data class ProfileSetupUiState(
 class ProfileSetupViewModel(
     phoneNumber: String,
     private val repository: AuthRepository = AuthRepository(),
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileSetupUiState(phoneNumber = phoneNumber))
@@ -87,7 +90,20 @@ class ProfileSetupViewModel(
                 name = trimmed,
                 profilePhoto = profilePhoto,
             )
-                .onSuccess {
+                .onSuccess { user ->
+                    val sessionToSave = user.toUserSession()
+                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                        "1_BEFORE_SAVE (create-profile)",
+                        sessionToSave.profilePhoto,
+                        "id=${sessionToSave.id} name='${sessionToSave.name}' inputPhotoUri='${_uiState.value.photoUri}'",
+                    )
+                    sessionManager.saveSession(sessionToSave)
+                    val roundTrip = sessionManager.currentSession()
+                    com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                        "2_AFTER_DATASTORE_READ (create-profile)",
+                        roundTrip?.profilePhoto,
+                        "id=${roundTrip?.id} name='${roundTrip?.name}' isNull=${roundTrip == null}",
+                    )
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -120,6 +136,7 @@ class ProfileSetupViewModel(
 
     class Factory(
         private val phoneNumber: String,
+        private val sessionManager: SessionManager,
         private val repository: AuthRepository = AuthRepository(),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -128,6 +145,7 @@ class ProfileSetupViewModel(
                 return ProfileSetupViewModel(
                     phoneNumber = phoneNumber,
                     repository = repository,
+                    sessionManager = sessionManager,
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")

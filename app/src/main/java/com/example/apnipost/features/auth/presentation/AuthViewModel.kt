@@ -3,6 +3,8 @@ package com.example.apnipost.features.auth.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.apnipost.core.session.manager.SessionManager
+import com.example.apnipost.features.auth.data.remote.toUserSession
 import com.example.apnipost.features.auth.data.repository.AuthException
 import com.example.apnipost.features.auth.data.repository.AuthRepository
 import kotlinx.coroutines.Job
@@ -15,6 +17,7 @@ import kotlinx.coroutines.launch
 
 class AuthViewModel(
     private val repository: AuthRepository = AuthRepository(),
+    private val sessionManager: SessionManager? = null,
     initialPhone: String = "",
     startResendTimer: Boolean = false,
 ) : ViewModel() {
@@ -139,6 +142,42 @@ class AuthViewModel(
             // Keep loading while complete-login runs.
             repository.completeLogin(phone)
                 .onSuccess { data ->
+                    if (!data.isNewUser) {
+                        val user = data.user
+                        if (user == null) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    errorMessage = "Invalid complete-login response.",
+                                )
+                            }
+                            return@onSuccess
+                        }
+                        val manager = sessionManager
+                        if (manager == null) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    errorMessage = "Session is unavailable.",
+                                )
+                            }
+                            return@onSuccess
+                        }
+                        val sessionToSave = user.toUserSession()
+                        com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                            "1_BEFORE_SAVE (complete-login)",
+                            sessionToSave.profilePhoto,
+                            "id=${sessionToSave.id} name='${sessionToSave.name}'",
+                        )
+                        manager.saveSession(sessionToSave)
+                        val roundTrip = manager.currentSession()
+                        com.example.apnipost.core.session.debug.SessionPhotoDebug.log(
+                            "2_AFTER_DATASTORE_READ (complete-login)",
+                            roundTrip?.profilePhoto,
+                            "id=${roundTrip?.id} name='${roundTrip?.name}' isNull=${roundTrip == null}",
+                        )
+                    }
+
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -207,12 +246,14 @@ class AuthViewModel(
         private val initialPhone: String = "",
         private val startResendTimer: Boolean = false,
         private val repository: AuthRepository = AuthRepository(),
+        private val sessionManager: SessionManager? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(AuthViewModel::class.java)) {
                 return AuthViewModel(
                     repository = repository,
+                    sessionManager = sessionManager,
                     initialPhone = initialPhone,
                     startResendTimer = startResendTimer,
                 ) as T
