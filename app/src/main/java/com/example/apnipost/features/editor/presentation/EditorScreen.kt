@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.example.apnipost.R
+import com.example.apnipost.core.image.rememberProfilePhotoModel
 import com.example.apnipost.core.theme.ApniPostTheme
 import kotlin.math.roundToInt
 
@@ -75,7 +76,7 @@ fun EditorPreview(
         )
 
         AsyncImage(
-            model = profileImageModel,
+            model = rememberProfilePhotoModel(profileImageModel),
             contentDescription = "Profile photo",
             modifier = Modifier
                 .offset(x = photoX, y = photoY)

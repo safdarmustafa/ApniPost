@@ -1,9 +1,10 @@
 /**
  * update-profile
  *
- * Updates public.users.name for an existing phone.
- * Does NOT change profile_photo, status, or subscriptions.
- * Does NOT upload images or verify OTP.
+ * Updates public.users.name and/or users.profile_photo for an existing phone.
+ * Does NOT upload images, decode Base64, or talk to Cloudflare R2.
+ * Does NOT change status or subscriptions.
+ * Does NOT verify OTP.
  */
 
 import "@supabase/functions-js/edge-runtime.d.ts";
@@ -18,6 +19,8 @@ import { validateIndianPhone } from "../_shared/validation.ts";
 interface UpdateProfileBody {
   phone?: unknown;
   name?: unknown;
+  /** Optional public profile photo URL (already uploaded). */
+  profile_photo?: unknown;
 }
 
 function createServiceClient() {
@@ -42,6 +45,34 @@ function validateName(input: unknown): { valid: true; value: string } | { valid:
   return { valid: true, value: trimmed };
 }
 
+/**
+ * Optional profile_photo URL. Must be a non-empty public profile media URL, e.g.
+ * https://media.apnipost.com/profile/{id}.jpg
+ */
+function validateProfilePhotoUrl(
+  input: unknown,
+): { valid: true; value: string | null } | { valid: false; details: string } {
+  if (input === undefined || input === null) {
+    return { valid: true, value: null };
+  }
+  if (typeof input !== "string" || input.trim() === "") {
+    return { valid: false, details: "profile_photo must be a non-empty string URL" };
+  }
+  // Ignore cache-busting query params if present.
+  const url = input.trim().split("?")[0];
+  const publicBase = requireEnv("R2_PUBLIC_BASE_URL").replace(/\/+$/, "");
+  const allowed =
+    url.startsWith(`${publicBase}/profile/`) ||
+    url.startsWith("https://media.apnipost.com/profile/");
+  if (!allowed) {
+    return {
+      valid: false,
+      details: "profile_photo must be a media.apnipost.com profile URL",
+    };
+  }
+  return { valid: true, value: url };
+}
+
 Deno.serve(async (req) => {
   const preflight = handleCorsPreflight(req);
   if (preflight) return preflight;
@@ -63,14 +94,28 @@ Deno.serve(async (req) => {
   }
   const phone = phoneResult.normalized;
 
-  const nameResult = validateName(body.name);
-  if (!nameResult.valid) {
+  const photoResult = validateProfilePhotoUrl(body.profile_photo);
+  if (!photoResult.valid) {
+    return errorResponse(ERROR_CODES.BAD_REQUEST, photoResult.details);
+  }
+  const profilePhoto = photoResult.value;
+
+  let name: string | undefined;
+  if (body.name !== undefined && body.name !== null) {
+    const nameResult = validateName(body.name);
+    if (!nameResult.valid) {
+      return errorResponse(
+        ERROR_CODES.BAD_REQUEST,
+        "Name is required and must be 1–100 characters after trimming",
+      );
+    }
+    name = nameResult.value;
+  } else if (!profilePhoto) {
     return errorResponse(
       ERROR_CODES.BAD_REQUEST,
       "Name is required and must be 1–100 characters after trimming",
     );
   }
-  const name = nameResult.value;
 
   try {
     const supabase = createServiceClient();
@@ -93,9 +138,21 @@ Deno.serve(async (req) => {
       );
     }
 
+    const updates: Record<string, unknown> = {};
+    if (name !== undefined) {
+      updates.name = name;
+    }
+    if (profilePhoto) {
+      updates.profile_photo = profilePhoto;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return errorResponse(ERROR_CODES.BAD_REQUEST, "No profile fields to update");
+    }
+
     const { data: updated, error: updateError } = await supabase
       .from("users")
-      .update({ name })
+      .update(updates)
       .eq("phone", phone)
       .select("id, phone, name, profile_photo, status")
       .single();

@@ -19,6 +19,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.apnipost.core.session.datastore.LocalSessionSource
 import com.example.apnipost.core.session.manager.SessionManager
+import com.example.apnipost.core.session.model.UserSession
 import com.example.apnipost.core.session.repository.SessionRepository
 import com.example.apnipost.features.auth.presentation.AuthViewModel
 import com.example.apnipost.features.auth.presentation.login.LoginScreen
@@ -26,6 +27,7 @@ import com.example.apnipost.features.auth.presentation.otp.OtpScreen
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupScreen
 import com.example.apnipost.features.auth.presentation.profile.ProfileSetupViewModel
 import com.example.apnipost.features.home.presentation.HomeScreen
+import com.example.apnipost.features.home.presentation.HomeViewModel
 import com.example.apnipost.features.profile.presentation.EditProfileScreen
 import com.example.apnipost.features.profile.presentation.EditProfileViewModel
 import com.example.apnipost.features.profile.presentation.ProfileScreen
@@ -194,17 +196,28 @@ fun AppNavHost() {
         composable(Screen.Home.route) {
             val session by sessionManager.sessionFlow()
                 .collectAsStateWithLifecycle(initialValue = null)
-            val sessionPhotoUri = remember(session?.profilePhoto) {
-                session?.profilePhoto
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val sessionPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
+                session.toDisplayProfilePhotoUri()
             }
+            val homeViewModel: HomeViewModel = viewModel(
+                factory = HomeViewModel.Factory(
+                    appContext = appContext,
+                    sessionManager = sessionManager,
+                ),
+            )
+            val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
 
             HomeScreen(
                 sessionDisplayName = session?.name.orEmpty(),
                 sessionProfilePhotoUri = sessionPhotoUri,
                 onProfileClick = {
                     navController.navigate(Screen.Profile.route)
+                },
+                isUploadingPhoto = homeUiState.isUploadingPhoto,
+                photoUploadError = homeUiState.photoUploadError,
+                onPhotoUploadErrorConsumed = homeViewModel::consumePhotoUploadError,
+                onProfilePhotoSelected = { uri ->
+                    homeViewModel.uploadPhoto(uri)
                 },
             )
         }
@@ -213,10 +226,8 @@ fun AppNavHost() {
             val scope = rememberCoroutineScope()
             val session by sessionManager.sessionFlow()
                 .collectAsStateWithLifecycle(initialValue = null)
-            val sessionPhotoUri = remember(session?.profilePhoto) {
-                session?.profilePhoto
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val sessionPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
+                session.toDisplayProfilePhotoUri()
             }
 
             ProfileScreen(
@@ -243,15 +254,17 @@ fun AppNavHost() {
         composable(Screen.EditProfile.route) {
             val session by sessionManager.sessionFlow()
                 .collectAsStateWithLifecycle(initialValue = null)
-            val initialPhotoUri = remember(session?.profilePhoto) {
-                session?.profilePhoto
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val initialPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
+                session.toDisplayProfilePhotoUri()
             }
+            // Key by user id so the ViewModel is not created once with a null session
+            // and then stuck with empty photo/name after session loads.
             val viewModel: EditProfileViewModel = viewModel(
+                key = "edit-profile-${session?.id ?: "loading"}",
                 factory = EditProfileViewModel.Factory(
                     initialName = session?.name.orEmpty(),
                     initialPhotoUri = initialPhotoUri,
+                    appContext = appContext,
                     sessionManager = sessionManager,
                 ),
             )
@@ -277,4 +290,20 @@ fun AppNavHost() {
             )
         }
     }
+}
+
+/**
+ * Builds a display [Uri] from the session profile photo.
+ * HTTP(S) URLs get a cache-busting query from [UserSession.lastSyncedAt] so Coil
+ * refreshes after R2 overwrites the same object key.
+ */
+private fun UserSession?.toDisplayProfilePhotoUri(): Uri? {
+    val photo = this?.profilePhoto?.takeIf { it.isNotBlank() } ?: return null
+    val display = if (photo.startsWith("http", ignoreCase = true)) {
+        val separator = if (photo.contains("?")) "&" else "?"
+        "$photo${separator}t=$lastSyncedAt"
+    } else {
+        photo
+    }
+    return runCatching { Uri.parse(display) }.getOrNull()
 }

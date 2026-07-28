@@ -12,6 +12,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import java.io.File
+import java.net.URL
 import kotlin.math.min
 
 private const val ExportSizePx = 1080
@@ -121,8 +123,28 @@ private fun typefaceForWeight(weight: Int): Typeface {
 
 private fun decodeProfile(context: Context, model: Any): Bitmap? = when (model) {
     is Int -> decodeResource(context, model)
-    is Uri -> context.contentResolver.openInputStream(model)?.use { BitmapFactory.decodeStream(it) }
+    is Uri -> decodeProfileUri(context, model)
+    is String -> runCatching { decodeProfileUri(context, Uri.parse(model)) }.getOrNull()
     else -> null
+}
+
+private fun decodeProfileUri(context: Context, uri: Uri): Bitmap? {
+    return try {
+        when (uri.scheme?.lowercase()) {
+            "http", "https" -> {
+                URL(uri.toString()).openStream().use { BitmapFactory.decodeStream(it) }
+            }
+            "file" -> {
+                val path = uri.path ?: return null
+                File(path).takeIf { it.exists() }?.inputStream()?.use { BitmapFactory.decodeStream(it) }
+            }
+            else -> {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
 }
 
 private fun decodeResource(context: Context, resId: Int): Bitmap? {

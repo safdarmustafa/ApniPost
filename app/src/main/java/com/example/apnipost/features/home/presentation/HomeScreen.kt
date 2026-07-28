@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,21 +28,22 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,8 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import coil3.compose.AsyncImage
 import com.example.apnipost.R
 import com.example.apnipost.core.image.rememberImageSelectionLauncher
+import com.example.apnipost.core.image.rememberProfilePhotoModel
 import com.example.apnipost.core.theme.ApniPostTheme
 import com.example.apnipost.features.editor.presentation.EditorPreview
 import com.example.apnipost.features.editor.presentation.PhotoShape
@@ -89,6 +94,11 @@ fun HomeScreen(
     sessionDisplayName: String = "",
     /** Restored session profile photo URI string from [SessionManager]. */
     sessionProfilePhotoUri: Uri? = null,
+    /** Upload cropped photo to R2 + update-profile via [HomeViewModel]. */
+    onProfilePhotoSelected: (Uri) -> Unit = {},
+    isUploadingPhoto: Boolean = false,
+    photoUploadError: String? = null,
+    onPhotoUploadErrorConsumed: () -> Unit = {},
     templates: List<Template> = DummyTemplates,
     categories: List<String> = DummyCategories,
 ) {
@@ -99,16 +109,39 @@ fun HomeScreen(
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // When SessionManager has a remote profile photo, drop the local override so
+    // Home and Profile both show the same persisted URL.
+    LaunchedEffect(sessionProfilePhotoUri) {
+        val scheme = sessionProfilePhotoUri?.scheme?.lowercase()
+        if (scheme == "http" || scheme == "https") {
+            selectedUserPhotoUri = null
+        }
+    }
+
+    // Revert optimistic local preview and show a Snackbar on upload failure.
+    LaunchedEffect(photoUploadError) {
+        val message = photoUploadError?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        selectedUserPhotoUri = null
+        snackbarHostState.showSnackbar(message)
+        onPhotoUploadErrorConsumed()
+    }
 
     val resolvedDisplayName = sessionDisplayName
         .ifBlank { stringResource(R.string.auth_your_name) }
-    val resolvedProfileImage: Any =
-        selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy
+    val resolvedProfileImage: Any = rememberProfilePhotoModel(
+        selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy,
+    )
+    val topBarPhotoModel: Any = rememberProfilePhotoModel(
+        selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy,
+    )
 
     val imagePickerCrop = rememberImageSelectionLauncher(
         onImageReady = { readyUri ->
             selectedUserPhotoUri = readyUri
             showPhotoSheet = false
+            onProfilePhotoSelected(readyUri)
         },
         onPickerDismissedWithoutSelection = {
             showPhotoSheet = false
@@ -271,8 +304,11 @@ fun HomeScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             HomeTopBar(
+                profilePhotoModel = topBarPhotoModel,
+                isUploadingPhoto = isUploadingPhoto,
                 onProfileClick = onProfileClick,
             )
         },
@@ -304,9 +340,12 @@ fun HomeScreen(
                         template = template,
                         profileImageModel = resolvedProfileImage,
                         displayName = resolvedDisplayName,
+                        changePhotoEnabled = !isUploadingPhoto,
                         onWhatsappShareClick = { shareTemplateToWhatsApp(template) },
                         onDownloadClick = { downloadTemplate(template) },
-                        onChangeYourPhotoClick = { showPhotoSheet = true },
+                        onChangeYourPhotoClick = {
+                            if (!isUploadingPhoto) showPhotoSheet = true
+                        },
                     )
                 }
             }
@@ -373,6 +412,8 @@ private fun ChangePhotoBottomSheetContent(
 
 @Composable
 private fun HomeTopBar(
+    profilePhotoModel: Any,
+    isUploadingPhoto: Boolean,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -403,15 +444,42 @@ private fun HomeTopBar(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .clickable(onClick = onProfileClick),
+                    .clickable(enabled = !isUploadingPhoto, onClick = onProfileClick),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Default.Person,
+                AsyncImage(
+                    model = profilePhotoModel,
                     contentDescription = stringResource(R.string.home_profile_content_description),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
                 )
+
+                if (isUploadingPhoto) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.6f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Uploading...",
+                                color = Color.White,
+                                fontSize = 7.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -447,6 +515,7 @@ private fun TemplateCard(
     onWhatsappShareClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onChangeYourPhotoClick: () -> Unit,
+    changePhotoEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -518,6 +587,7 @@ private fun TemplateCard(
 
                 Button(
                     onClick = onChangeYourPhotoClick,
+                    enabled = changePhotoEnabled,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),

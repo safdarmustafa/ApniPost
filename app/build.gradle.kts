@@ -105,8 +105,9 @@ dependencies {
     implementation(libs.androidx.datastore)
 
     // Coil
-    // Hindi: Images load karne ke liye.
+    // Hindi: Images load karne ke liye (compose + HTTPS network fetcher).
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
 
     // Coroutines
     // Hindi: Async operations ke liye.

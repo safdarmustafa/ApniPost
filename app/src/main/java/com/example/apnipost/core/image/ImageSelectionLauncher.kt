@@ -31,10 +31,13 @@ fun rememberImageSelectionLauncher(
 
     return rememberImagePickerCropLauncher(
         onCropped = { croppedUri ->
+            // Deliver immediately so Save never races a null selection while optimize runs.
+            onImageReadyState.value(croppedUri)
             scope.launch {
-                val readyUri = runCatching { optimizer.optimize(croppedUri) }
-                    .getOrDefault(croppedUri)
-                onImageReadyState.value(readyUri)
+                val optimizedUri = runCatching { optimizer.optimize(croppedUri) }.getOrNull()
+                if (optimizedUri != null && optimizedUri != croppedUri) {
+                    onImageReadyState.value(optimizedUri)
+                }
             }
         },
         onPickerDismissedWithoutSelection = onPickerDismissedWithoutSelection,

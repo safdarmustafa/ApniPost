@@ -41,11 +41,19 @@ data class CreateProfileData(
 data class UpdateProfileRequest(
     val phone: String,
     val name: String,
+    /** Public profile photo URL after upload-profile-photo (optional). */
+    val profile_photo: String? = null,
 )
 
 @Serializable
 data class UpdateProfileData(
     val user: AuthUserDto,
+)
+
+@Serializable
+data class UploadProfilePhotoData(
+    val publicUrl: String? = null,
+    val profile_photo: String? = null,
 )
 
 @Serializable

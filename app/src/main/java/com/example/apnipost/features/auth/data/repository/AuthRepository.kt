@@ -1,5 +1,6 @@
 package com.example.apnipost.features.auth.data.repository
 
+import com.example.apnipost.core.constants.AppConfig
 import com.example.apnipost.core.network.SupabaseProvider
 import com.example.apnipost.features.auth.data.remote.AuthApiEnvelope
 import com.example.apnipost.features.auth.data.remote.AuthUserDto
@@ -10,14 +11,21 @@ import com.example.apnipost.features.auth.data.remote.CreateProfileRequest
 import com.example.apnipost.features.auth.data.remote.SendOtpRequest
 import com.example.apnipost.features.auth.data.remote.UpdateProfileData
 import com.example.apnipost.features.auth.data.remote.UpdateProfileRequest
+import com.example.apnipost.features.auth.data.remote.UploadProfilePhotoData
 import com.example.apnipost.features.auth.data.remote.VerifyOtpRequest
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.functions.functions
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -33,6 +41,8 @@ class AuthRepository(
         isLenient = true
     },
 ) {
+
+    private val httpClient = HttpClient(OkHttp)
 
     suspend fun sendOtp(phone: String): Result<Unit> {
         return invokeFunction(
@@ -136,16 +146,73 @@ class AuthRepository(
         }
     }
 
+    /**
+     * Uploads raw JPEG bytes to [FUNCTION_UPLOAD_PROFILE_PHOTO].
+     * Returns the public media URL. Does not update the users table.
+     */
+    suspend fun uploadProfilePhoto(
+        phone: String,
+        jpegBytes: ByteArray,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (jpegBytes.isEmpty()) {
+            return@withContext Result.failure(AuthException("Invalid image."))
+        }
+        val endpoint =
+            "${AppConfig.supabaseUrl.trimEnd('/')}/functions/v1/$FUNCTION_UPLOAD_PROFILE_PHOTO"
+        try {
+            val httpResponse = httpClient.post(endpoint) {
+                header("Authorization", "Bearer ${AppConfig.supabaseAnonKey}")
+                header("apikey", AppConfig.supabaseAnonKey)
+                header("x-phone", phone)
+                contentType(ContentType.Image.JPEG)
+                setBody(jpegBytes)
+            }
+            val responseBody = httpResponse.bodyAsText()
+            val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), responseBody)
+            if (!envelope.success) {
+                return@withContext Result.failure(
+                    AuthException(envelope.userMessage(), envelope.error?.code),
+                )
+            }
+            val dataJson = envelope.data
+                ?: return@withContext Result.failure(
+                    AuthException("Invalid upload-profile-photo response."),
+                )
+            val data = json.decodeFromJsonElement(UploadProfilePhotoData.serializer(), dataJson)
+            val url = data.publicUrl?.takeIf { it.isNotBlank() }
+                ?: data.profile_photo?.takeIf { it.isNotBlank() }
+            if (url == null) {
+                Result.failure(AuthException("Invalid upload-profile-photo response."))
+            } else {
+                Result.success(url)
+            }
+        } catch (e: RestException) {
+            Result.failure(parseRestException(e))
+        } catch (e: HttpRequestException) {
+            Result.failure(AuthException(NETWORK_ERROR_MESSAGE))
+        } catch (e: Exception) {
+            Result.failure(AuthException(e.message ?: NETWORK_ERROR_MESSAGE))
+        }
+    }
+
+    /**
+     * Updates name and/or profile_photo URL via update-profile.
+     * Never sends image bytes.
+     */
     suspend fun updateProfile(
         phone: String,
         name: String,
+        profilePhoto: String? = null,
     ): Result<AuthUserDto> {
+        val request = UpdateProfileRequest(
+            phone = phone,
+            name = name,
+            profile_photo = profilePhoto,
+        )
+        val body = json.encodeToString(UpdateProfileRequest.serializer(), request)
         return invokeFunction(
             functionName = FUNCTION_UPDATE_PROFILE,
-            body = json.encodeToString(
-                UpdateProfileRequest.serializer(),
-                UpdateProfileRequest(phone = phone, name = name),
-            ),
+            body = body,
         ) { envelope ->
             if (!envelope.success) {
                 return@invokeFunction Result.failure(
@@ -177,7 +244,8 @@ class AuthRepository(
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
-            val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), response.bodyAsText())
+            val responseBody = response.bodyAsText()
+            val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), responseBody)
             mapSuccess(envelope)
         } catch (e: RestException) {
             Result.failure(parseRestException(e))
@@ -211,6 +279,7 @@ class AuthRepository(
         private const val FUNCTION_COMPLETE_LOGIN = "complete-login"
         private const val FUNCTION_CREATE_PROFILE = "create-profile"
         private const val FUNCTION_UPDATE_PROFILE = "update-profile"
+        private const val FUNCTION_UPLOAD_PROFILE_PHOTO = "upload-profile-photo"
         private const val NETWORK_ERROR_MESSAGE = "Network error. Please check your connection."
     }
 }

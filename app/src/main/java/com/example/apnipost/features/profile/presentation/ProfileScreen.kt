@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.example.apnipost.BuildConfig
 import com.example.apnipost.R
+import com.example.apnipost.core.image.rememberProfilePhotoModel
 import com.example.apnipost.core.theme.ApniPostTheme
 
 private val ProfileCardRadius = 20.dp
@@ -78,7 +79,7 @@ fun ProfileScreen(
     onDeleteAccountClick: () -> Unit = {},
 ) {
     val displayName = name.ifBlank { stringResource(R.string.auth_your_name) }
-    val photoModel: Any = profilePhotoUri ?: R.drawable.profile_dummy
+    val photoModel: Any = rememberProfilePhotoModel(profilePhotoUri ?: R.drawable.profile_dummy)
     val displayPhone = remember(phone) { formatProfilePhone(phone) }
 
     Column(

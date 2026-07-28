@@ -406,3 +406,17 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/verify-otp/deno.json"
 entrypoint = "./functions/verify-otp/index.ts"
+
+# Profile photo upload — JWT not required; phone identifies the user.
+[functions.upload-profile-photo]
+enabled = true
+verify_jwt = false
+import_map = "./functions/upload-profile-photo/deno.json"
+entrypoint = "./functions/upload-profile-photo/index.ts"
+
+# TEMPORARY R2 infrastructure check — JWT not required.
+[functions.r2-health-check]
+enabled = true
+verify_jwt = false
+import_map = "./functions/r2-health-check/deno.json"
+entrypoint = "./functions/r2-health-check/index.ts"

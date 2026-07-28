@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.example.apnipost.R
 import com.example.apnipost.core.image.rememberImageSelectionLauncher
+import com.example.apnipost.core.image.rememberProfilePhotoModel
 import com.example.apnipost.core.theme.ApniPostTheme
 
 private val EditProfileCardRadius = 20.dp
@@ -67,7 +68,7 @@ fun EditProfileScreen(
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
 ) {
-    val photoModel: Any = photoUri ?: R.drawable.profile_dummy
+    val photoModel: Any = rememberProfilePhotoModel(photoUri ?: R.drawable.profile_dummy)
     val imagePickerCrop = rememberImageSelectionLauncher(
         onImageReady = { readyUri -> onPhotoSelected(readyUri) },
     )

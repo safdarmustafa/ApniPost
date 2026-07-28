@@ -200,21 +200,11 @@ class ImageOptimizer(
         }
     }
 
-    /**
-     * Reserved for future multi-format output (JPEG / PNG / HEIC).
-     * This phase always writes JPEG when encoding is required.
-     */
-    enum class OutputFormat {
-        JPEG,
-        // PNG,
-        // HEIC,
-    }
-
     private data class ImageSize(val width: Int, val height: Int)
 
     companion object {
         const val DEFAULT_MAX_DIMENSION_PX: Int = 1080
-        const val DEFAULT_JPEG_QUALITY: Int = 92
+        const val DEFAULT_JPEG_QUALITY: Int = 80
 
         private const val MIME_JPEG = "image/jpeg"
         private const val MIME_JPG = "image/jpg"
