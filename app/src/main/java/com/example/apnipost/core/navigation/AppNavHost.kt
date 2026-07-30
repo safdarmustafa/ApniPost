@@ -206,6 +206,8 @@ fun AppNavHost() {
                 ),
             )
             val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
+            val filteredPosts by homeViewModel.filteredPosts.collectAsStateWithLifecycle()
+            val selectedCategory by homeViewModel.selectedCategory.collectAsStateWithLifecycle()
 
             HomeScreen(
                 sessionDisplayName = session?.name.orEmpty(),
@@ -219,6 +221,16 @@ fun AppNavHost() {
                 onProfilePhotoSelected = { uri ->
                     homeViewModel.uploadPhoto(uri)
                 },
+                isCategoriesLoading = homeUiState.isLoadingCategories,
+                categories = homeUiState.categories,
+                categoriesError = homeUiState.categoriesError,
+                onCategoriesErrorConsumed = homeViewModel::consumeCategoriesError,
+                isPostsLoading = homeUiState.isLoadingPosts,
+                filteredPosts = filteredPosts,
+                selectedCategory = selectedCategory,
+                onCategorySelected = homeViewModel::selectCategory,
+                postsError = homeUiState.postsError,
+                onPostsErrorConsumed = homeViewModel::consumePostsError,
             )
         }
 

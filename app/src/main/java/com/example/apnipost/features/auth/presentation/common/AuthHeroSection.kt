@@ -99,7 +99,7 @@ private fun AuthFeatureCard(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(100.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
@@ -114,7 +114,7 @@ private fun AuthFeatureCard(
                     Text(
                         text = stringResource(R.string.auth_your_photo),
                         color = Color(0xFF78909C),
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }

@@ -8,30 +8,45 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -54,38 +69,41 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import coil3.compose.AsyncImage
 import com.example.apnipost.R
 import com.example.apnipost.core.image.rememberImageSelectionLauncher
 import com.example.apnipost.core.image.rememberProfilePhotoModel
 import com.example.apnipost.core.theme.ApniPostTheme
-import com.example.apnipost.features.editor.presentation.EditorPreview
-import com.example.apnipost.features.editor.presentation.PhotoShape
-import com.example.apnipost.features.editor.presentation.TemplateRenderConfig
-import com.example.apnipost.features.editor.presentation.renderTemplateBitmap
 import com.example.apnipost.features.editor.presentation.saveBitmapToMediaStore
+import com.example.apnipost.features.home.data.model.Category
+import com.example.apnipost.features.home.data.model.Post
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-private val CardCornerRadius = 16.dp
+private val CategoryChipSpacing = 8.dp
+private val CategoryChipHeight = 32.dp
+private val ChipSelectionAnimMillis = 180
+private val CategoryChipShape = RoundedCornerShape(percent = 50)
+private val MoreSheetTopCorner = 28.dp
 
 /**
  * Home is the only working screen (Crafto-style).
  * Change photo opens a bottom sheet; there is no editor page/overlay/navigation.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
@@ -99,26 +117,52 @@ fun HomeScreen(
     isUploadingPhoto: Boolean = false,
     photoUploadError: String? = null,
     onPhotoUploadErrorConsumed: () -> Unit = {},
-    templates: List<Template> = DummyTemplates,
-    categories: List<String> = DummyCategories,
+    /** Independent from posts — never blocks Home chrome. */
+    isCategoriesLoading: Boolean = false,
+    categories: List<Category> = emptyList(),
+    categoriesError: String? = null,
+    onCategoriesErrorConsumed: () -> Unit = {},
+    /** Independent from categories — only drives the posts container. */
+    isPostsLoading: Boolean = false,
+    filteredPosts: List<Post> = emptyList(),
+    selectedCategory: String = AllCategoryName,
+    onCategorySelected: (String) -> Unit = {},
+    postsError: String? = null,
+    onPostsErrorConsumed: () -> Unit = {},
 ) {
-    var selectedCategory by rememberSaveable { mutableStateOf(categories.first()) }
+    // UI-only chip — not stored in Supabase.
+    val homeCategories = remember(categories) {
+        listOf(LocalAllCategory) + categories
+            .filter { it.showOnHome }
+            .sortedBy { it.displayOrder }
+    }
+    val moreCategories = remember(categories) {
+        categories
+            .filter { !it.showOnHome }
+            .sortedBy { it.displayOrder }
+    }
+    LaunchedEffect(categories, selectedCategory) {
+        if (selectedCategory == AllCategoryName) return@LaunchedEffect
+        if (categories.none { it.name == selectedCategory }) {
+            onCategorySelected(AllCategoryName)
+        }
+    }
+    val selectedCategoryModel = remember(selectedCategory, categories) {
+        if (selectedCategory == AllCategoryName) {
+            LocalAllCategory
+        } else {
+            categories.find { it.name == selectedCategory }
+        }
+    }
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
+    var showMoreSheet by rememberSaveable { mutableStateOf(false) }
     var selectedUserPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-
-    // When SessionManager has a remote profile photo, drop the local override so
-    // Home and Profile both show the same persisted URL.
-    LaunchedEffect(sessionProfilePhotoUri) {
-        val scheme = sessionProfilePhotoUri?.scheme?.lowercase()
-        if (scheme == "http" || scheme == "https") {
-            selectedUserPhotoUri = null
-        }
-    }
 
     // Revert optimistic local preview and show a Snackbar on upload failure.
     LaunchedEffect(photoUploadError) {
@@ -128,19 +172,52 @@ fun HomeScreen(
         onPhotoUploadErrorConsumed()
     }
 
+    LaunchedEffect(categoriesError) {
+        val message = categoriesError?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        onCategoriesErrorConsumed()
+    }
+
+    LaunchedEffect(postsError) {
+        val message = postsError?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        onPostsErrorConsumed()
+    }
+
     val resolvedDisplayName = sessionDisplayName
         .ifBlank { stringResource(R.string.auth_your_name) }
-    val resolvedProfileImage: Any = rememberProfilePhotoModel(
-        selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy,
+    val remoteProfilePhotoModel: Any = rememberProfilePhotoModel(
+        sessionProfilePhotoUri ?: R.drawable.profile_dummy,
     )
-    val topBarPhotoModel: Any = rememberProfilePhotoModel(
-        selectedUserPhotoUri ?: sessionProfilePhotoUri ?: R.drawable.profile_dummy,
-    )
+    val isSessionPhotoRemote = remember(sessionProfilePhotoUri) {
+        val scheme = sessionProfilePhotoUri?.scheme?.lowercase()
+        scheme == "http" || scheme == "https"
+    }
+    // The local preview stays on screen until Coil has actually decoded the
+    // uploaded URL, so the avatar never falls back to a pending network load.
+    val onRemoteProfilePhotoLoaded: () -> Unit = {
+        if (isSessionPhotoRemote) {
+            selectedUserPhotoUri = null
+        }
+    }
+
+    // Full-screen upload overlay only — never on the TopBar avatar.
+    var isAwaitingPhotoUploadResult by remember { mutableStateOf(false) }
+    LaunchedEffect(isUploadingPhoto, photoUploadError) {
+        if (isAwaitingPhotoUploadResult && !isUploadingPhoto) {
+            isAwaitingPhotoUploadResult = false
+            if (photoUploadError.isNullOrBlank()) {
+                snackbarHostState.showSnackbar("Profile photo updated")
+            }
+        }
+    }
+    val showPhotoUploadOverlay = isAwaitingPhotoUploadResult || isUploadingPhoto
 
     val imagePickerCrop = rememberImageSelectionLauncher(
         onImageReady = { readyUri ->
             selectedUserPhotoUri = readyUri
             showPhotoSheet = false
+            isAwaitingPhotoUploadResult = true
             onProfilePhotoSelected(readyUri)
         },
         onPickerDismissedWithoutSelection = {
@@ -193,33 +270,24 @@ fun HomeScreen(
         }
     }
 
-    val visibleTemplates = remember(selectedCategory, templates) {
-        if (selectedCategory == "All") {
-            templates
-        } else {
-            templates.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-        }
-    }
-
-    fun downloadTemplate(template: Template) {
+    fun downloadPost(post: Post, geometry: PostTemplateGeometry?) {
         scope.launch {
-            val success = withContext(Dispatchers.IO) {
+            val success = geometry != null && withContext(Dispatchers.IO) {
                 runCatching {
-                    val templateImageRes = resolveDrawableRes(context, template.thumbnail)
                     val profileModel: Any = selectedUserPhotoUri
                         ?: sessionProfilePhotoUri
                         ?: R.drawable.profile_dummy
-                    val bitmap = renderTemplateBitmap(
+                    val bitmap = renderPostTemplateBitmap(
                         context = context,
-                        templateImageRes = templateImageRes,
+                        templateImageUrl = post.imageUrl,
                         profileImageModel = profileModel,
                         displayName = resolvedDisplayName,
-                        renderConfig = template.renderConfig,
+                        geometry = geometry,
                     )
                     saveBitmapToMediaStore(
                         context = context,
                         bitmap = bitmap,
-                        displayName = "ApniPost_${template.id}_${System.currentTimeMillis()}",
+                        displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
                     )
                     bitmap.recycle()
                 }.isSuccess
@@ -233,7 +301,7 @@ fun HomeScreen(
         }
     }
 
-    fun shareTemplateToWhatsApp(template: Template) {
+    fun sharePostToWhatsApp(post: Post, geometry: PostTemplateGeometry?) {
         val whatsappInstalled = runCatching {
             context.packageManager.getPackageInfo("com.whatsapp", 0)
             true
@@ -248,21 +316,29 @@ fun HomeScreen(
             return
         }
 
+        if (geometry == null) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.home_download_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+
         scope.launch {
             val shareUri = withContext(Dispatchers.IO) {
                 runCatching {
-                    val templateImageRes = resolveDrawableRes(context, template.thumbnail)
                     val profileModel: Any = selectedUserPhotoUri
                         ?: sessionProfilePhotoUri
                         ?: R.drawable.profile_dummy
-                    val bitmap = renderTemplateBitmap(
+                    val bitmap = renderPostTemplateBitmap(
                         context = context,
-                        templateImageRes = templateImageRes,
+                        templateImageUrl = post.imageUrl,
                         profileImageModel = profileModel,
                         displayName = resolvedDisplayName,
-                        renderConfig = template.renderConfig,
+                        geometry = geometry,
                     )
-                    val file = File(context.cacheDir, "whatsapp_share_${template.id}.png")
+                    val file = File(context.cacheDir, "whatsapp_share_${post.id}.png")
                     FileOutputStream(file).use { stream ->
                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
                     }
@@ -307,8 +383,9 @@ fun HomeScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             HomeTopBar(
-                profilePhotoModel = topBarPhotoModel,
-                isUploadingPhoto = isUploadingPhoto,
+                localPhotoUri = selectedUserPhotoUri,
+                remotePhotoModel = remoteProfilePhotoModel,
+                onRemotePhotoLoaded = onRemoteProfilePhotoLoaded,
                 onProfileClick = onProfileClick,
             )
         },
@@ -318,36 +395,54 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            CategoryChipsRow(
-                categories = categories,
-                selectedCategory = selectedCategory,
-                onCategoryClick = { selectedCategory = it },
+            // isCategoriesLoading is intentionally unused for blocking —
+            // "All" is local; remote chips append as categories arrive.
+            CategorySection(
+                categories = homeCategories,
+                selectedCategory = selectedCategoryModel,
+                onCategoryClick = { onCategorySelected(it.name) },
+                onMoreClick = { showMoreSheet = true },
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            LazyColumn(
+            PostSection(
+                isPostsLoading = isPostsLoading,
+                filteredPosts = filteredPosts,
+                localPhotoUri = selectedUserPhotoUri,
+                remoteProfilePhotoModel = remoteProfilePhotoModel,
+                onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
+                displayName = resolvedDisplayName,
+                changePhotoEnabled = !isUploadingPhoto,
+                onWhatsappShareClick = { post, geometry -> sharePostToWhatsApp(post, geometry) },
+                onDownloadClick = { post, geometry -> downloadPost(post, geometry) },
+                onChangeYourPhotoClick = {
+                    if (!isUploadingPhoto) showPhotoSheet = true
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(
-                    items = visibleTemplates,
-                    key = { it.id },
-                ) { template ->
-                    TemplateCard(
-                        template = template,
-                        profileImageModel = resolvedProfileImage,
-                        displayName = resolvedDisplayName,
-                        changePhotoEnabled = !isUploadingPhoto,
-                        onWhatsappShareClick = { shareTemplateToWhatsApp(template) },
-                        onDownloadClick = { downloadTemplate(template) },
-                        onChangeYourPhotoClick = {
-                            if (!isUploadingPhoto) showPhotoSheet = true
-                        },
-                    )
-                }
+            )
+        }
+    }
+
+    if (showPhotoUploadOverlay) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(enabled = true, onClick = {}),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Color.White)
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Uploading profile photo...",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -366,6 +461,32 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 32.dp),
+            )
+        }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            sheetState = moreSheetState,
+            shape = RoundedCornerShape(
+                topStart = MoreSheetTopCorner,
+                topEnd = MoreSheetTopCorner,
+            ),
+            dragHandle = { BottomSheetDefaults.DragHandle() },
+        ) {
+            MoreCategoriesBottomSheetContent(
+                categories = moreCategories,
+                selectedCategory = selectedCategoryModel,
+                onCategoryClick = { category ->
+                    onCategorySelected(category.name)
+                    showMoreSheet = false
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 8.dp, bottom = 32.dp),
             )
         }
     }
@@ -410,10 +531,48 @@ private fun ChangePhotoBottomSheetContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MoreCategoriesBottomSheetContent(
+    categories: List<Category>,
+    selectedCategory: Category?,
+    onCategoryClick: (Category) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "More Categories",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
+            verticalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
+        ) {
+            categories.forEach { category ->
+                HomeCategoryChip(
+                    label = category.name,
+                    selected = category.id == selectedCategory?.id,
+                    onClick = { onCategoryClick(category) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeTopBar(
-    profilePhotoModel: Any,
-    isUploadingPhoto: Boolean,
+    localPhotoUri: Uri?,
+    remotePhotoModel: Any,
+    onRemotePhotoLoaded: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -444,169 +603,328 @@ private fun HomeTopBar(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .clickable(enabled = !isUploadingPhoto, onClick = onProfileClick),
+                    .clickable(onClick = onProfileClick),
                 contentAlignment = Alignment.Center,
             ) {
-                AsyncImage(
-                    model = profilePhotoModel,
+                ProfileAvatar(
+                    localPhotoUri = localPhotoUri,
+                    remotePhotoModel = remotePhotoModel,
+                    onRemotePhotoLoaded = onRemotePhotoLoaded,
                     contentDescription = stringResource(R.string.home_profile_content_description),
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape),
-                    contentScale = ContentScale.Crop,
                 )
+            }
+        }
+    }
+}
 
-                if (isUploadingPhoto) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.6f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Uploading...",
-                                color = Color.White,
-                                fontSize = 7.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategorySection(
+    categories: List<Category>,
+    selectedCategory: Category?,
+    onCategoryClick: (Category) -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isMoreSelected = selectedCategory != null && !selectedCategory.showOnHome
+    FlowRow(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
+        verticalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
+    ) {
+        categories.forEach { category ->
+            HomeCategoryChip(
+                label = category.name,
+                selected = category.id == selectedCategory?.id,
+                onClick = { onCategoryClick(category) },
+            )
+        }
+        HomeCategoryChip(
+            label = "More",
+            selected = isMoreSelected,
+            onClick = onMoreClick,
+            showDropdownArrow = true,
+        )
+    }
+}
+
+@Composable
+private fun PostSection(
+    isPostsLoading: Boolean,
+    filteredPosts: List<Post>,
+    localPhotoUri: Uri?,
+    remoteProfilePhotoModel: Any,
+    onRemoteProfilePhotoLoaded: () -> Unit,
+    displayName: String,
+    changePhotoEnabled: Boolean,
+    onWhatsappShareClick: (Post, PostTemplateGeometry?) -> Unit,
+    onDownloadClick: (Post, PostTemplateGeometry?) -> Unit,
+    onChangeYourPhotoClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val showLoadingCard = isPostsLoading && filteredPosts.isEmpty()
+    val showEmpty = !isPostsLoading && filteredPosts.isEmpty()
+    val showPosts = filteredPosts.isNotEmpty()
+
+    Box(modifier = modifier) {
+        AnimatedVisibility(
+            visible = showLoadingCard,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PostsLoadingCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showPosts,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(
+                    items = filteredPosts,
+                    key = { it.id },
+                ) { post ->
+                    PostFeedItem(
+                        post = post,
+                        localPhotoUri = localPhotoUri,
+                        remoteProfilePhotoModel = remoteProfilePhotoModel,
+                        onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
+                        displayName = displayName,
+                        changePhotoEnabled = changePhotoEnabled,
+                        onWhatsappShareClick = { geometry -> onWhatsappShareClick(post, geometry) },
+                        onDownloadClick = { geometry -> onDownloadClick(post, geometry) },
+                        onChangeYourPhotoClick = onChangeYourPhotoClick,
+                    )
                 }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showEmpty,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No templates found",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CategoryChipsRow(
-    categories: List<String>,
-    selectedCategory: String,
-    onCategoryClick: (String) -> Unit,
+private fun PostsLoadingCard(
     modifier: Modifier = Modifier,
 ) {
-    LazyRow(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(categories) { category ->
-            FilterChip(
-                selected = category == selectedCategory,
-                onClick = { onCategoryClick(category) },
-                label = { Text(category) },
-            )
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val previewHeight = maxWidth * PostTemplateDesign.HeightFactor
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(previewHeight)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Loading posts...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TemplateCard(
-    template: Template,
-    profileImageModel: Any,
+private fun HomeCategoryChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    showDropdownArrow: Boolean = false,
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.03f else 1f,
+        animationSpec = tween(durationMillis = ChipSelectionAnimMillis),
+        label = "homeCategoryChipScale",
+    )
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = CategoryChipShape,
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            selectedBorderColor = Color.Transparent,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 0.dp,
+        ),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        label = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showDropdownArrow) {
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        },
+        modifier = modifier
+            .height(CategoryChipHeight)
+            .defaultMinSize(minHeight = CategoryChipHeight)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    )
+}
+
+@Composable
+private fun PostFeedItem(
+    post: Post,
+    localPhotoUri: Uri?,
+    remoteProfilePhotoModel: Any,
+    onRemoteProfilePhotoLoaded: () -> Unit,
     displayName: String,
-    onWhatsappShareClick: () -> Unit,
-    onDownloadClick: () -> Unit,
+    onWhatsappShareClick: (PostTemplateGeometry?) -> Unit,
+    onDownloadClick: (PostTemplateGeometry?) -> Unit,
     onChangeYourPhotoClick: () -> Unit,
     changePhotoEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val templateImageRes = remember(template.thumbnail) {
-        resolveDrawableRes(context, template.thumbnail)
-    }
+    // Geometry measured by the on-screen card; Download/Share replay it so the
+    // exported image matches this preview exactly.
+    var templateGeometry by remember { mutableStateOf<PostTemplateGeometry?>(null) }
 
-    Surface(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CardCornerRadius),
-        tonalElevation = 1.dp,
-        shadowElevation = 2.dp,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column {
-            Box {
-                EditorPreview(
-                    templateImageRes = templateImageRes,
-                    profileImageModel = profileImageModel,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val previewHeight = maxWidth * PostTemplateDesign.HeightFactor
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(previewHeight),
+            ) {
+                PostTemplateCard(
+                    templateImageUrl = post.imageUrl,
+                    localPhotoUri = localPhotoUri,
+                    remoteProfilePhotoModel = remoteProfilePhotoModel,
+                    onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
                     displayName = displayName,
-                    renderConfig = template.renderConfig,
-                    modifier = Modifier.fillMaxWidth(),
+                    onGeometryMeasured = { templateGeometry = it },
+                    modifier = Modifier.fillMaxSize(),
                 )
 
                 MediaTypeBadge(
-                    type = template.type,
+                    type = "IMAGE",
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp),
                 )
             }
+        }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onWhatsappShareClick,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_whatsapp_share),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onDownloadClick,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_download),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = onChangeYourPhotoClick,
-                    enabled = changePhotoEnabled,
+                OutlinedButton(
+                    onClick = { onWhatsappShareClick(templateGeometry) },
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.home_change_your_photo),
+                        text = stringResource(R.string.home_whatsapp_share),
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { onDownloadClick(templateGeometry) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_download),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                     )
                 }
             }
+
+            Button(
+                onClick = onChangeYourPhotoClick,
+                enabled = changePhotoEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_change_your_photo),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
-}
-
-private fun resolveDrawableRes(context: android.content.Context, name: String): Int {
-    if (name.isBlank()) return R.drawable.template_independence_1
-    val resId = context.resources.getIdentifier(name, "drawable", context.packageName)
-    return resId.takeIf { it != 0 } ?: R.drawable.template_independence_1
 }
 
 @Composable
@@ -630,92 +948,12 @@ private fun MediaTypeBadge(
     }
 }
 
-data class Template(
-    val id: String,
-    val title: String,
-    val category: String,
-    val type: String,
-    val thumbnail: String,
-    val width: Int,
-    val height: Int,
-    val renderConfig: TemplateRenderConfig = TemplateRenderConfig.Default,
-)
-
-// Dummy per-template render metadata. Later these values come from Supabase.
-private val BottomRightConfig = TemplateRenderConfig.Default.copy(
-    photoXPercent = 0.82f,
-    photoYPercent = 0.76f,
-    photoSizePercent = 0.22f,
-    nameXPercent = 0.82f,
-    nameYPercent = 0.9f,
-    fontSizePercent = 0.045f,
-)
-
-private val BottomLeftConfig = TemplateRenderConfig.Default.copy(
-    photoXPercent = 0.18f,
-    photoYPercent = 0.84f,
-    photoSizePercent = 0.18f,
-    photoShape = PhotoShape.ROUNDED_SQUARE,
-    photoBorderWidthPercent = 0.008f,
-    nameXPercent = 0.55f,
-    nameYPercent = 0.82f,
-    fontSizePercent = 0.05f,
-)
-
-private val CenterLargeConfig = TemplateRenderConfig.Default.copy(
-    photoXPercent = 0.5f,
-    photoYPercent = 0.7f,
-    photoSizePercent = 0.3f,
-    nameXPercent = 0.5f,
-    nameYPercent = 0.88f,
-    fontSizePercent = 0.06f,
-)
-
-private val DummyCategories = listOf(
-    "All",
-    "Trending",
-    "Independence Day",
-    "Islamic",
-    "Birthday",
-    "Business",
-    "Festival",
-    "Politics",
-    "Sports",
-    "Motivation",
-    "More...",
-)
-
-private val DummyTemplates = listOf(
-    Template("tpl_ind_1", "Tiranga Pride Post", "Independence Day", "IMAGE", "template_independence_1", 1080, 1080),
-    Template("tpl_ind_2", "Freedom Day Glow", "Independence Day", "IMAGE", "template_independence_2", 1080, 1080, renderConfig = BottomRightConfig),
-    Template("tpl_ind_3", "Jai Hind Story", "Independence Day", "VIDEO", "template_independence_3", 1080, 1080, renderConfig = BottomLeftConfig),
-    Template("tpl_isl_1", "Jumma Mubarak", "Islamic", "IMAGE", "template_islamic_1", 1080, 1080, renderConfig = CenterLargeConfig),
-    Template("tpl_isl_2", "Eid Greeting", "Islamic", "IMAGE", "template_islamic_2", 1080, 1080, renderConfig = BottomRightConfig),
-    Template("tpl_isl_3", "Ramadan Reminder", "Islamic", "GIF", "template_islamic_3", 1080, 1080),
-    Template("tpl_bday_1", "Happy Birthday Balloons", "Birthday", "IMAGE", "template_birthday_1", 1080, 1080, renderConfig = BottomLeftConfig),
-    Template("tpl_bday_2", "Birthday Bash Invite", "Birthday", "IMAGE", "template_birthday_2", 1080, 1080, renderConfig = CenterLargeConfig),
-    Template("tpl_bday_3", "Birthday Wishes Reel", "Birthday", "VIDEO", "template_birthday_3", 1080, 1080),
-    Template("tpl_biz_1", "New Offer Card", "Business", "IMAGE", "template_business_1", 1080, 1080),
-    Template("tpl_biz_2", "Corporate Announcement", "Business", "IMAGE", "template_business_2", 1080, 1080),
-    Template("tpl_biz_3", "Product Launch Promo", "Business", "VIDEO", "template_business_3", 1080, 1080),
-    Template("tpl_mot_1", "Rise And Grind", "Motivation", "IMAGE", "template_motivation_1", 1080, 1080),
-    Template("tpl_mot_2", "Never Give Up", "Motivation", "IMAGE", "template_motivation_2", 1080, 1080),
-    Template("tpl_mot_3", "Success Mindset", "Motivation", "GIF", "template_motivation_3", 1080, 1080),
-    Template("tpl_fest_1", "Diwali Rangoli", "Festival", "IMAGE", "template_festival_1", 1080, 1080),
-    Template("tpl_fest_2", "Festive Celebration", "Festival", "IMAGE", "template_festival_2", 1080, 1080),
-    Template("tpl_fest_3", "Festival Lights GIF", "Festival", "GIF", "template_festival_3", 1080, 1080),
-    Template("tpl_pol_1", "Campaign Poster", "Politics", "IMAGE", "template_politics_1", 1080, 1080),
-    Template("tpl_pol_2", "Public Meeting Invite", "Politics", "IMAGE", "template_politics_2", 1080, 1080),
-    Template("tpl_pol_3", "Vote Awareness", "Politics", "VIDEO", "template_politics_3", 1080, 1080),
-    Template("tpl_spt_1", "Match Day Poster", "Sports", "IMAGE", "template_sports_1", 1080, 1080),
-    Template("tpl_spt_2", "Victory Celebration", "Sports", "IMAGE", "template_sports_2", 1080, 1080),
-    Template("tpl_spt_3", "Tournament Highlights", "Sports", "VIDEO", "template_sports_3", 1080, 1080),
-    Template("tpl_tr_1", "Viral Status Pack", "Trending", "IMAGE", "template_trending_1", 1080, 1080),
-    Template("tpl_tr_2", "Today's Hot Design", "Trending", "VIDEO", "template_trending_2", 1080, 1080),
-    Template("tpl_tr_3", "Trending Reel Cover", "Trending", "GIF", "template_trending_3", 1080, 1080),
-    Template("tpl_more_1", "Creator Spotlight", "More...", "IMAGE", "template_more_1", 1080, 1080),
-    Template("tpl_more_2", "Coming Soon Pack", "More...", "IMAGE", "template_more_2", 1080, 1080),
-    Template("tpl_more_3", "Extra Collection", "More...", "VIDEO", "template_more_3", 1080, 1080),
+/** Local UI-only "All" chip; never fetched from Supabase. */
+private val LocalAllCategory = Category(
+    id = "local_all",
+    name = AllCategoryName,
+    displayOrder = Int.MIN_VALUE,
+    showOnHome = true,
 )
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 800)

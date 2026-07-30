@@ -30,15 +30,33 @@ fun renderTemplateBitmap(
     renderConfig: TemplateRenderConfig,
     size: Int = ExportSizePx,
 ): Bitmap {
+    val templateBitmap = decodeResource(context, templateImageRes)
+    return renderTemplateBitmap(
+        context = context,
+        templateBitmap = templateBitmap,
+        profileImageModel = profileImageModel,
+        displayName = displayName,
+        renderConfig = renderConfig,
+        size = size,
+    )
+}
+
+private fun renderTemplateBitmap(
+    context: Context,
+    templateBitmap: Bitmap?,
+    profileImageModel: Any,
+    displayName: String,
+    renderConfig: TemplateRenderConfig,
+    size: Int,
+): Bitmap {
     val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
 
-    val templateBitmap = decodeResource(context, templateImageRes)
-        ?: run {
-            canvas.drawColor(0xFF888888.toInt())
-            return output
-        }
-    drawCenterCrop(canvas, templateBitmap, size.toFloat())
+    if (templateBitmap == null) {
+        canvas.drawColor(0xFF888888.toInt())
+        return output
+    }
+    drawCenterCrop(canvas, templateBitmap, size.toFloat(), size.toFloat())
     templateBitmap.recycle()
 
     val photoSize = size * renderConfig.photoSizePercent
@@ -111,7 +129,7 @@ fun saveBitmapToMediaStore(context: Context, bitmap: Bitmap, displayName: String
     return uri
 }
 
-private fun typefaceForWeight(weight: Int): Typeface {
+internal fun typefaceForWeight(weight: Int): Typeface {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         Typeface.create(Typeface.DEFAULT, weight, false)
     } else if (weight >= 600) {
@@ -121,7 +139,7 @@ private fun typefaceForWeight(weight: Int): Typeface {
     }
 }
 
-private fun decodeProfile(context: Context, model: Any): Bitmap? = when (model) {
+internal fun decodeProfile(context: Context, model: Any): Bitmap? = when (model) {
     is Int -> decodeResource(context, model)
     is Uri -> decodeProfileUri(context, model)
     is String -> runCatching { decodeProfileUri(context, Uri.parse(model)) }.getOrNull()
@@ -151,14 +169,22 @@ private fun decodeResource(context: Context, resId: Int): Bitmap? {
     return BitmapFactory.decodeResource(context.resources, resId)
 }
 
-private fun drawCenterCrop(canvas: Canvas, bitmap: Bitmap, size: Float) {
+internal fun decodeRemoteUrl(url: String): Bitmap? {
+    return try {
+        URL(url).openStream().use { BitmapFactory.decodeStream(it) }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal fun drawCenterCrop(canvas: Canvas, bitmap: Bitmap, width: Float, height: Float) {
     val bmpW = bitmap.width.toFloat()
     val bmpH = bitmap.height.toFloat()
-    val scale = maxOf(size / bmpW, size / bmpH)
+    val scale = maxOf(width / bmpW, height / bmpH)
     val scaledW = bmpW * scale
     val scaledH = bmpH * scale
-    val left = (size - scaledW) / 2f
-    val top = (size - scaledH) / 2f
+    val left = (width - scaledW) / 2f
+    val top = (height - scaledH) / 2f
     val dest = RectF(left, top, left + scaledW, top + scaledH)
     canvas.drawBitmap(bitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
 }
@@ -206,7 +232,7 @@ private fun drawProfilePhoto(
     }
 }
 
-private fun centerCropToSquare(source: Bitmap): Bitmap {
+internal fun centerCropToSquare(source: Bitmap): Bitmap {
     val side = min(source.width, source.height)
     val x = (source.width - side) / 2
     val y = (source.height - side) / 2
