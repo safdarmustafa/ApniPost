@@ -1,0 +1,1 @@
+simpleperf E command.cpp:55] Unknown option for report command: '--max-stack-depth'. Try `simpleperf help report`

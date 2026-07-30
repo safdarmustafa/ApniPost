@@ -19,6 +19,15 @@ class SessionManager(
         return sessionRepository.getSession()
     }
 
+    /**
+     * Session resolved earlier in this process (e.g. by Splash), readable without
+     * suspending so the first composition can start from the real session.
+     * Null only when no session has been resolved yet.
+     */
+    fun currentSessionSnapshot(): UserSession? {
+        return sessionRepository.sessionSnapshot()
+    }
+
     fun sessionFlow(): Flow<UserSession?> {
         return sessionRepository.sessionFlow()
     }

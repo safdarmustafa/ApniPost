@@ -1,0 +1,60 @@
+Cmdline: /system/bin/simpleperf record --app com.example.apnipost --in-app --tracepoint-events /data/local/tmp/tracepoint_events --out-fd 3 --stop-signal-fd 4 -p 6153 -t 6153 -f 1000 --duration 5
+Arch: arm64
+Event: cpu-cycles (type 0, config 0)
+Samples: 3320
+Event count: 5654062502
+
+Children  Self    Symbol
+43.71%    43.71%  art::DexFile::FindClassDef(art::dex::TypeIndex) const
+12.65%    12.65%  inflate_fast
+4.60%     4.60%   art::dex::DexFileVerifier::CheckIntraStringDataItem()
+2.99%     2.99%   art::HashSet<std::__1::pair<unsigned int, unsigned short>, art::dex::DexFileVerifier::OffsetTypeMapEmptyFn, art::HashMapWrapper<art::dex::DexFileVerifier::OffsetTypeMapHashCompareFn>, art::HashMapWrapper<art::dex::DexFileVerifier::OffsetTypeMapHashCompareFn>, std::__1::allocator<std::__1::pair<unsigned int, unsigned short> > >::Resize(unsigned long)
+1.63%     1.63%   art::dex::DexFileVerifier::CheckInterClassDataItem()
+1.45%     1.45%   adler32_z
+1.34%     1.34%   bool art::dex::DexFileVerifier::CheckIntraSectionIterate<(art::DexFile::MapItemType)8194>(unsigned long, unsigned int)
+1.27%     1.27%   art::dex::DexFileVerifier::CheckInterSection()
+1.14%     1.14%   art::IsValidMemberName(char const*)
+1.09%     1.09%   art::dex::DexFileVerifier::CheckIntraDebugInfoItem()
+1.07%     1.07%   art::dex::DexFileVerifier::CheckInterClassDefItem()
+1.04%     1.04%   art::dex::DexFileVerifier::CheckInterStringIdItem()
+0.99%     0.99%   bool art::dex::DexFileVerifier::CheckIntraSectionIterate<(art::DexFile::MapItemType)8193>(unsigned long, unsigned int)
+0.86%     0.86%   [kernel.kallsyms][+ffffffa3a4c572cc]
+0.78%     0.78%   art::mirror::Class::FindClassMethod(art::ObjPtr<art::mirror::DexCache>, unsigned int, art::PointerSize)
+0.75%     0.75%   __memcpy
+0.74%     0.74%   [kernel.kallsyms][+ffffffa3a4c57284]
+0.72%     0.72%   art::dex::DexFileVerifier::CheckInterMethodIdItem()
+0.66%     0.66%   art::dex::DexFileVerifier::CheckEncodedValue()
+0.59%     0.59%   android::ResTable_config::copyFromDtoH(android::ResTable_config const&)
+0.57%     0.57%   art::dex::DexFileVerifier::CheckInterProtoIdItem()
+0.56%     0.56%   art::IsValidDescriptor(char const*)
+0.54%     0.54%   art::dex::DexFileVerifier::CheckInterAnnotationSetItem()
+0.52%     0.52%   [kernel.kallsyms][+ffffffa3a3a81e64]
+0.51%     0.51%   art::DexFile::FindTypeId(char const*) const
+0.43%     0.43%   art::dex::DexFileVerifier::CheckIntraCodeItem()
+0.38%     0.38%   bool art::dex::DexFileVerifier::CheckIntraSectionIterate<(art::DexFile::MapItemType)8196>(unsigned long, unsigned int)
+0.37%     0.37%   art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::CodeFlowVerifyInstruction(unsigned int*)
+0.34%     0.34%   inflate_table
+0.31%     0.31%   art::dex::DexFileVerifier::CheckInterAnnotationsDirectoryItem()
+0.31%     0.31%   inflate
+0.31%     0.31%   bool art::dex::DexFileVerifier::CheckIntraSectionIterate<(art::DexFile::MapItemType)8195>(unsigned long, unsigned int)
+0.27%     0.27%   art::dex::DexFileVerifier::CheckMethodAccessFlags(unsigned int, unsigned int, unsigned int, unsigned int, bool, bool, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >*)
+0.27%     0.27%   art::ClassTable::Lookup(char const*, unsigned long)
+0.25%     0.25%   art::dex::DexFileVerifier::CheckClassDataItemMethod(unsigned int, unsigned int, unsigned int, art::dex::TypeIndex, unsigned int, bool)
+0.24%     0.24%   art::ClassAccessor::Method::Read()
+0.24%     0.24%   long StrToI<long, -9223372036854775808l, 9223372036854775807l>(char const*, char**, int)
+0.24%     0.24%   art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyInvocationArgs(art::Instruction const*, art::verifier::MethodType, bool)
+0.24%     0.24%   art::dex::DexFileVerifier::CheckIntraClassDataItemMethods(unsigned long, art::ClassAccessor::Method*, unsigned long)
+0.22%     0.22%   [kernel.kallsyms][+ffffffa3a4c34b34]
+0.22%     0.22%   MterpInvokeVirtual
+0.22%     0.22%   _ZN3art8verifier4impl12_GLOBAL__N_114MethodVerifierILb0EE6VerifyEv$56e57d29407519c2e5b6f0fe4b92f70f
+0.22%     0.22%   [kernel.kallsyms][+ffffffa3a3c369a0]
+0.21%     0.21%   void art::gc::collector::ConcurrentCopying::Process<true>(art::mirror::Object*, art::MemberOffset)
+0.21%     0.21%   art::dex::DexFileVerifier::CheckInterSectionIterate(unsigned long, unsigned int, art::DexFile::MapItemType)
+0.18%     0.18%   art::TypeLookupTable::Lookup(char const*, unsigned int) const
+0.18%     0.18%   art::ComputeModifiedUtf8Hash(char const*)
+0.18%     0.18%   art::ArtMethod* art::ClassLinker::ResolveMethod<(art::ClassLinker::ResolveMode)0>(art::Thread*, unsigned int, art::ArtMethod*, art::InvokeType)
+0.18%     0.18%   MterpInvokeDirect
+0.17%     0.17%   void art::gc::collector::ConcurrentCopying::MarkRoot<false>(art::Thread*, art::mirror::CompressedReference<art::mirror::Object>*)
+0.17%     0.17%   art::gc::collector::ConcurrentCopying::VisitRoots(art::mirror::CompressedReference<art::mirror::Object>**, unsigned long, art::RootInfo const&)
+0.16%     0.16%   [kernel.kallsyms][+ffffffa3a3c2b594]
+0.16%     0.16%   art::dex::DexFileVerifier::CheckEncodedAnnotation()

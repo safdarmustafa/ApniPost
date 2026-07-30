@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -194,8 +195,7 @@ fun AppNavHost() {
         }
 
         composable(Screen.Home.route) {
-            val session by sessionManager.sessionFlow()
-                .collectAsStateWithLifecycle(initialValue = null)
+            val session by rememberSessionState(sessionManager)
             val sessionPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
                 session.toDisplayProfilePhotoUri()
             }
@@ -236,8 +236,7 @@ fun AppNavHost() {
 
         composable(Screen.Profile.route) {
             val scope = rememberCoroutineScope()
-            val session by sessionManager.sessionFlow()
-                .collectAsStateWithLifecycle(initialValue = null)
+            val session by rememberSessionState(sessionManager)
             val sessionPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
                 session.toDisplayProfilePhotoUri()
             }
@@ -264,8 +263,7 @@ fun AppNavHost() {
         }
 
         composable(Screen.EditProfile.route) {
-            val session by sessionManager.sessionFlow()
-                .collectAsStateWithLifecycle(initialValue = null)
+            val session by rememberSessionState(sessionManager)
             val initialPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
                 session.toDisplayProfilePhotoUri()
             }
@@ -302,6 +300,21 @@ fun AppNavHost() {
             )
         }
     }
+}
+
+/**
+ * Session state that starts from the session already resolved during startup, so
+ * the first composition renders the real user instead of a synthetic null that
+ * corrects itself once DataStore emits.
+ *
+ * Collection continues from [SessionManager.sessionFlow], so later profile
+ * changes still arrive normally.
+ */
+@Composable
+private fun rememberSessionState(sessionManager: SessionManager): State<UserSession?> {
+    val sessionFlow = remember(sessionManager) { sessionManager.sessionFlow() }
+    val resolvedSession = remember(sessionManager) { sessionManager.currentSessionSnapshot() }
+    return sessionFlow.collectAsStateWithLifecycle(initialValue = resolvedSession)
 }
 
 /**

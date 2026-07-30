@@ -1,0 +1,1 @@
+simpleperf E environment.cpp:264] Invalid tid '-t'

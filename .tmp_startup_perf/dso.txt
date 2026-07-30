@@ -1,0 +1,1 @@
+simpleperf E record_file_reader.cpp:77] failed to open record file '/data/local/tmp/apni_cg.data': No such file or directory
