@@ -25,14 +25,14 @@ fun supabaseProperty(name: String): String {
 }
 
 android {
-    namespace = "com.example.apnipost"
+    namespace = "com.apnipost.app"
 
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.apnipost"
+        applicationId = "com.apnipost.app"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
