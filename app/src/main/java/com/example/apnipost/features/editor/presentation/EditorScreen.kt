@@ -124,7 +124,7 @@ private fun PhotoShape.toComposeShape(photoSizeDp: Float): Shape = when (this) {
 private fun EditorPreviewPreview() {
     ApniPostTheme {
         EditorPreview(
-            templateImageRes = R.drawable.template_independence_1,
+            templateImageRes = R.drawable.ic_launcher_foreground,
             profileImageModel = R.drawable.profile_dummy,
             displayName = "Saif Raza",
             renderConfig = TemplateRenderConfig.Default,
