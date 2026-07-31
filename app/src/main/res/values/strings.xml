@@ -45,9 +45,13 @@
     <string name="profile_privacy_policy">Privacy Policy</string>
     <string name="profile_terms_conditions">Terms &amp; Conditions</string>
     <string name="profile_refund_cancellation">Refund &amp; Cancellation</string>
+    <string name="profile_support">Support</string>
     <string name="profile_logout">Logout</string>
     <string name="profile_delete_account">Delete Account</string>
     <string name="profile_version_format">Version %1$s (%2$d)</string>
+    <string name="about_title">About</string>
+    <string name="about_visit_website">Visit Website</string>
+    <string name="about_back_content_description">Back</string>
     <string name="edit_profile_title">Edit Profile</string>
     <string name="edit_profile_subtitle">Update your name and photo</string>
     <string name="edit_profile_name_label">Name</string>

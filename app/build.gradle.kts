@@ -104,6 +104,9 @@ dependencies {
     // Hindi: Local preferences aur session save karne ke liye.
     implementation(libs.androidx.datastore)
 
+    // Chrome Custom Tabs (official website links)
+    implementation(libs.androidx.browser)
+
     // Coil
     // Hindi: Images load karne ke liye (compose + HTTPS network fetcher).
     implementation(libs.coil.compose)

@@ -16,6 +16,9 @@ hilt = "2.57"
 # DataStore
 datastore = "1.1.7"
 
+# Browser (Chrome Custom Tabs)
+browser = "1.8.0"
+
 # Coil
 coil = "3.3.0"
 
@@ -60,6 +63,9 @@ androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-te
 
 # DataStore
 androidx-datastore = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+
+# Browser
+androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "browser" }
 
 # Coil
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }

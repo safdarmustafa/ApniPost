@@ -18,10 +18,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.apnipost.core.constants.AppUrls
 import com.example.apnipost.core.session.datastore.LocalSessionSource
 import com.example.apnipost.core.session.manager.SessionManager
 import com.example.apnipost.core.session.model.UserSession
 import com.example.apnipost.core.session.repository.SessionRepository
+import com.example.apnipost.core.web.openWebsiteUrl
+import com.example.apnipost.features.about.presentation.AboutScreen
 import com.example.apnipost.features.auth.presentation.AuthViewModel
 import com.example.apnipost.features.auth.presentation.login.LoginScreen
 import com.example.apnipost.features.auth.presentation.otp.OtpScreen
@@ -39,6 +42,7 @@ import kotlinx.coroutines.launch
 fun AppNavHost() {
     val navController = rememberNavController()
     val appContext = LocalContext.current.applicationContext
+    val context = LocalContext.current
     val sessionManager = remember(appContext) {
         SessionManager(
             sessionRepository = SessionRepository(
@@ -85,8 +89,8 @@ fun AppNavHost() {
                 isLoading = uiState.isLoading,
                 errorMessage = uiState.errorMessage.ifBlank { null },
                 onLanguageClick = {},
-                onTermsClick = {},
-                onPrivacyPolicyClick = {},
+                onTermsClick = { openWebsiteUrl(context, AppUrls.TERMS) },
+                onPrivacyPolicyClick = { openWebsiteUrl(context, AppUrls.PRIVACY) },
                 onCountryCodeClick = {},
             )
         }
@@ -140,8 +144,8 @@ fun AppNavHost() {
                 resendSecondsRemaining = uiState.resendSecondsRemaining,
                 onResendClick = viewModel::resendOtp,
                 onLanguageClick = {},
-                onTermsClick = {},
-                onPrivacyPolicyClick = {},
+                onTermsClick = { openWebsiteUrl(context, AppUrls.TERMS) },
+                onPrivacyPolicyClick = { openWebsiteUrl(context, AppUrls.PRIVACY) },
             )
         }
 
@@ -248,6 +252,13 @@ fun AppNavHost() {
                 onEditProfileClick = {
                     navController.navigate(Screen.EditProfile.route)
                 },
+                onAboutAppClick = {
+                    navController.navigate(Screen.About.route)
+                },
+                onPrivacyPolicyClick = { openWebsiteUrl(context, AppUrls.PRIVACY) },
+                onTermsClick = { openWebsiteUrl(context, AppUrls.TERMS) },
+                onRefundClick = { openWebsiteUrl(context, AppUrls.REFUND_POLICY) },
+                onSupportClick = { openWebsiteUrl(context, AppUrls.SUPPORT) },
                 onLogoutClick = {
                     scope.launch {
                         sessionManager.logout()
@@ -259,6 +270,13 @@ fun AppNavHost() {
                         }
                     }
                 },
+            )
+        }
+
+        composable(Screen.About.route) {
+            AboutScreen(
+                onBackClick = { navController.popBackStack() },
+                onVisitWebsiteClick = { openWebsiteUrl(context, AppUrls.WEBSITE) },
             )
         }
 

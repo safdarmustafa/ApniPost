@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
@@ -75,6 +76,7 @@ fun ProfileScreen(
     onPrivacyPolicyClick: () -> Unit = {},
     onTermsClick: () -> Unit = {},
     onRefundClick: () -> Unit = {},
+    onSupportClick: () -> Unit = {},
     onLogoutClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {},
 ) {
@@ -147,6 +149,12 @@ fun ProfileScreen(
                 icon = Icons.Outlined.Warning,
                 label = stringResource(R.string.profile_refund_cancellation),
                 onClick = onRefundClick,
+            )
+            ProfileMenuDivider()
+            ProfileMenuItem(
+                icon = Icons.Outlined.Email,
+                label = stringResource(R.string.profile_support),
+                onClick = onSupportClick,
             )
         }
 

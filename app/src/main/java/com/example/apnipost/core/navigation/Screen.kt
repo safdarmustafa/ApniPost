@@ -18,5 +18,7 @@ sealed class Screen(val route: String) {
 
     data object EditProfile : Screen("edit-profile")
 
+    data object About : Screen("about")
+
     data object Home : Screen("home")
 }

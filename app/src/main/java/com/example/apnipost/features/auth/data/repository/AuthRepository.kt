@@ -32,6 +32,23 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
+ * Temporary Google Play reviewer credentials.
+ * Delete this object (and its call sites in sendOtp/verifyOtp) after Play approval.
+ */
+private object ReviewerTestAccount {
+    const val PHONE = "7856906972"
+    const val OTP = "123456"
+
+    /** Flip to false or remove this object after review. */
+    const val ENABLED = true
+
+    fun matchesPhone(phone: String): Boolean = ENABLED && phone == PHONE
+
+    fun matchesCredentials(phone: String, otp: String): Boolean =
+        matchesPhone(phone) && otp == OTP
+}
+
+/**
  * Invokes auth Edge Functions and maps responses to [Result].
  * No UI / Compose dependencies.
  */
@@ -45,6 +62,10 @@ class AuthRepository(
     private val httpClient = HttpClient(OkHttp)
 
     suspend fun sendOtp(phone: String): Result<Unit> {
+        // Temporary Play reviewer bypass: no Edge Function / SMS.
+        if (ReviewerTestAccount.matchesPhone(phone)) {
+            return Result.success(Unit)
+        }
         return invokeFunction(
             functionName = FUNCTION_SEND_OTP,
             body = json.encodeToString(SendOtpRequest.serializer(), SendOtpRequest(phone = phone)),
@@ -58,6 +79,10 @@ class AuthRepository(
     }
 
     suspend fun verifyOtp(phone: String, otp: String): Result<Unit> {
+        // Temporary Play reviewer bypass. AuthViewModel still calls completeLogin().
+        if (ReviewerTestAccount.matchesCredentials(phone, otp)) {
+            return Result.success(Unit)
+        }
         return invokeFunction(
             functionName = FUNCTION_VERIFY_OTP,
             body = json.encodeToString(
