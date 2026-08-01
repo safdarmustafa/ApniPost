@@ -1,6 +1,12 @@
 package com.apnipost.app.features.profile.presentation
 
 import android.net.Uri
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,16 +37,19 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -59,18 +68,23 @@ import com.apnipost.app.core.theme.ApniPostTheme
 private val ProfileCardRadius = 20.dp
 private val ProfileAccentBlue = Color(0xFF4A7DFF)
 private val ProfileAccentBlueSoft = Color(0xFF4A7DFF).copy(alpha = 0.12f)
+private val PremiumPrimary = Color(0xFF0B1F4D)
+private val PremiumAccent = Color(0xFF2F80ED)
 
 /**
- * Stateless Profile screen (UI only).
- * Session fields are passed in from the caller (SessionManager).
+ * Profile screen with independent sections:
+ * Header (session) · Membership (backend) · Settings (static).
  */
 @Composable
 fun ProfileScreen(
     name: String,
     phone: String,
     profilePhotoUri: Uri? = null,
+    membershipUiState: MembershipUiState = MembershipUiState.Loading,
     modifier: Modifier = Modifier,
     onEditProfileClick: () -> Unit = {},
+    onGoPremiumClick: () -> Unit = {},
+    onCancelAutoRenewalClick: () -> Unit = {},
     onShareAppClick: () -> Unit = {},
     onAboutAppClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
@@ -80,9 +94,7 @@ fun ProfileScreen(
     onLogoutClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {},
 ) {
-    val displayName = name.ifBlank { stringResource(R.string.auth_your_name) }
-    val photoModel: Any = rememberProfilePhotoModel(profilePhotoUri ?: R.drawable.profile_dummy)
-    val displayPhone = remember(phone) { formatProfilePhone(phone) }
+    val scrollState = rememberScrollState()
 
     Column(
         modifier = modifier
@@ -90,7 +102,7 @@ fun ProfileScreen(
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
             .padding(top = 12.dp, bottom = 28.dp),
     ) {
@@ -102,91 +114,501 @@ fun ProfileScreen(
             modifier = Modifier.padding(bottom = 20.dp),
         )
 
-        ProfileHeaderCard(
-            name = displayName,
-            phone = displayPhone,
-            photoModel = photoModel,
+        ProfileHeaderSection(
+            name = name,
+            phone = phone,
+            profilePhotoUri = profilePhotoUri,
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        ProfileMembershipSection(
+            state = membershipUiState,
+            onGoPremiumClick = onGoPremiumClick,
+            onCancelAutoRenewalClick = onCancelAutoRenewalClick,
         )
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        ProfileSection(title = stringResource(R.string.profile_section_account)) {
-            ProfileMenuItem(
-                icon = Icons.Outlined.Edit,
-                label = stringResource(R.string.profile_edit_profile),
-                onClick = onEditProfileClick,
+        ProfileSettingsSection(
+            onEditProfileClick = onEditProfileClick,
+            onShareAppClick = onShareAppClick,
+            onAboutAppClick = onAboutAppClick,
+            onPrivacyPolicyClick = onPrivacyPolicyClick,
+            onTermsClick = onTermsClick,
+            onRefundClick = onRefundClick,
+            onSupportClick = onSupportClick,
+            onLogoutClick = onLogoutClick,
+            onDeleteAccountClick = onDeleteAccountClick,
+        )
+    }
+}
+
+/**
+ * Session-backed identity. Params are independent of [MembershipUiState]
+ * so membership refresh does not invalidate this section's inputs.
+ */
+@Composable
+private fun ProfileHeaderSection(
+    name: String,
+    phone: String,
+    profilePhotoUri: Uri?,
+) {
+    val displayName = name.ifBlank { stringResource(R.string.auth_your_name) }
+    val photoModel: Any = rememberProfilePhotoModel(profilePhotoUri ?: R.drawable.profile_dummy)
+    val displayPhone = remember(phone) { formatProfilePhone(phone) }
+
+    ProfileHeaderCard(
+        name = displayName,
+        phone = displayPhone,
+        photoModel = photoModel,
+    )
+}
+
+/**
+ * Membership block — Loading skeleton until subscription-status resolves.
+ */
+@Composable
+private fun ProfileMembershipSection(
+    state: MembershipUiState,
+    onGoPremiumClick: () -> Unit,
+    onCancelAutoRenewalClick: () -> Unit,
+) {
+    when (state) {
+        MembershipUiState.Loading -> {
+            MembershipSkeleton()
+        }
+        is MembershipUiState.Premium -> {
+            PremiumMembershipBadge(endDate = state.endDate)
+            Spacer(modifier = Modifier.height(12.dp))
+            MembershipDetailsCard(
+                planType = state.planType,
+                nextBillingDate = state.nextBillingDate,
+                autopayEnabled = state.autopayEnabled,
             )
-            ProfileMenuDivider()
-            ProfileMenuItem(
-                icon = Icons.Outlined.Share,
-                label = stringResource(R.string.profile_share_app),
-                onClick = onShareAppClick,
-            )
-            ProfileMenuDivider()
-            ProfileMenuItem(
-                icon = Icons.Outlined.Info,
-                label = stringResource(R.string.profile_about_app),
-                onClick = onAboutAppClick,
+            Spacer(modifier = Modifier.height(12.dp))
+            CancelAutoRenewalSection(onClick = onCancelAutoRenewalClick)
+        }
+        MembershipUiState.NonPremium -> {
+            PremiumBannerCard(
+                isPremium = false,
+                onClick = onGoPremiumClick,
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(22.dp))
+@Composable
+private fun MembershipSkeleton(modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "membershipSkeleton")
+    val alpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeletonAlpha",
+    )
+    val shimmer = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f * alpha)
 
-        ProfileSection(title = stringResource(R.string.profile_section_legal_support)) {
-            ProfileMenuItem(
-                icon = Icons.Outlined.Lock,
-                label = stringResource(R.string.profile_privacy_policy),
-                onClick = onPrivacyPolicyClick,
-            )
-            ProfileMenuDivider()
-            ProfileMenuItem(
-                icon = Icons.AutoMirrored.Outlined.List,
-                label = stringResource(R.string.profile_terms_conditions),
-                onClick = onTermsClick,
-            )
-            ProfileMenuDivider()
-            ProfileMenuItem(
-                icon = Icons.Outlined.Warning,
-                label = stringResource(R.string.profile_refund_cancellation),
-                onClick = onRefundClick,
-            )
-            ProfileMenuDivider()
-            ProfileMenuItem(
-                icon = Icons.Outlined.Email,
-                label = stringResource(R.string.profile_support),
-                onClick = onSupportClick,
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(132.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(shimmer),
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(RoundedCornerShape(ProfileCardRadius))
+                .background(shimmer),
+        )
+    }
+}
+
+/**
+ * Static account / legal / actions menus. Independent of membership state.
+ */
+@Composable
+private fun ProfileSettingsSection(
+    onEditProfileClick: () -> Unit,
+    onShareAppClick: () -> Unit,
+    onAboutAppClick: () -> Unit,
+    onPrivacyPolicyClick: () -> Unit,
+    onTermsClick: () -> Unit,
+    onRefundClick: () -> Unit,
+    onSupportClick: () -> Unit,
+    onLogoutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit,
+) {
+    ProfileSection(title = stringResource(R.string.profile_section_account)) {
+        ProfileMenuItem(
+            icon = Icons.Outlined.Edit,
+            label = stringResource(R.string.profile_edit_profile),
+            onClick = onEditProfileClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.Outlined.Share,
+            label = stringResource(R.string.profile_share_app),
+            onClick = onShareAppClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.Outlined.Info,
+            label = stringResource(R.string.profile_about_app),
+            onClick = onAboutAppClick,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(22.dp))
+
+    ProfileSection(title = stringResource(R.string.profile_section_legal_support)) {
+        ProfileMenuItem(
+            icon = Icons.Outlined.Lock,
+            label = stringResource(R.string.profile_privacy_policy),
+            onClick = onPrivacyPolicyClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.AutoMirrored.Outlined.List,
+            label = stringResource(R.string.profile_terms_conditions),
+            onClick = onTermsClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.Outlined.Warning,
+            label = stringResource(R.string.profile_refund_cancellation),
+            onClick = onRefundClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.Outlined.Email,
+            label = stringResource(R.string.profile_support),
+            onClick = onSupportClick,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(22.dp))
+
+    ProfileSection(title = stringResource(R.string.profile_section_account_actions)) {
+        ProfileMenuItem(
+            icon = Icons.AutoMirrored.Outlined.ExitToApp,
+            label = stringResource(R.string.profile_logout),
+            onClick = onLogoutClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.Outlined.Delete,
+            label = stringResource(R.string.profile_delete_account),
+            onClick = onDeleteAccountClick,
+            destructive = true,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(32.dp))
+
+    Text(
+        text = stringResource(
+            R.string.profile_version_format,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE,
+        ),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun PremiumBannerCard(
+    isPremium: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(ProfileCardRadius))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(ProfileCardRadius),
+        shadowElevation = 4.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(PremiumPrimary, PremiumAccent),
+                    ),
+                )
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WorkspacePremium,
+                    contentDescription = null,
+                    tint = Color.White,
+                )
+            }
+            Spacer(modifier = Modifier.size(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isPremium) {
+                        stringResource(R.string.profile_premium_active)
+                    } else {
+                        stringResource(R.string.profile_go_premium)
+                    },
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = if (isPremium) {
+                        stringResource(R.string.subscription_already_premium)
+                    } else {
+                        stringResource(R.string.subscription_price) +
+                            " " +
+                            stringResource(R.string.subscription_price_period)
+                    },
+                    color = Color.White.copy(alpha = 0.88f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color.White,
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(22.dp))
+@Composable
+private fun PremiumMembershipBadge(
+    endDate: String?,
+    modifier: Modifier = Modifier,
+) {
+    val validTill = formatMembershipDate(endDate)
+        ?: stringResource(R.string.profile_membership_value_placeholder)
 
-        ProfileSection(title = stringResource(R.string.profile_section_account_actions)) {
-            ProfileMenuItem(
-                icon = Icons.AutoMirrored.Outlined.ExitToApp,
-                label = stringResource(R.string.profile_logout),
-                onClick = onLogoutClick,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 6.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            PremiumPrimary,
+                            Color(0xFF163A7A),
+                            PremiumAccent,
+                        ),
+                    ),
+                )
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.WorkspacePremium,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.size(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.profile_premium_member),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.18f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_premium_active_chip),
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = stringResource(R.string.profile_premium_valid_till),
+                color = Color.White.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.labelMedium,
             )
-            ProfileMenuDivider()
-            ProfileMenuItem(
-                icon = Icons.Outlined.Delete,
-                label = stringResource(R.string.profile_delete_account),
-                onClick = onDeleteAccountClick,
-                destructive = true,
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = validTill,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(32.dp))
+@Composable
+private fun MembershipDetailsCard(
+    planType: String?,
+    nextBillingDate: String?,
+    autopayEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val planLabel = when (planType?.lowercase()) {
+        "monthly", "trial" -> stringResource(R.string.profile_membership_plan_monthly)
+        else -> stringResource(R.string.profile_membership_plan_monthly)
+    }
+    val nextBilling = formatMembershipDate(nextBillingDate)
+        ?: stringResource(R.string.profile_membership_value_placeholder)
+    val autopayLabel = if (autopayEnabled) {
+        stringResource(R.string.profile_membership_on)
+    } else {
+        stringResource(R.string.profile_membership_off)
+    }
 
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ProfileCardRadius),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 1.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.profile_membership_details_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            MembershipDetailRow(
+                label = stringResource(R.string.profile_membership_plan),
+                value = planLabel,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            MembershipDetailRow(
+                label = stringResource(R.string.profile_membership_price),
+                value = stringResource(R.string.profile_membership_price_value),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            MembershipDetailRow(
+                label = stringResource(R.string.profile_membership_next_billing),
+                value = nextBilling,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            MembershipDetailRow(
+                label = stringResource(R.string.profile_membership_auto_renewal),
+                value = autopayLabel,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MembershipDetailRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            text = stringResource(
-                R.string.profile_version_format,
-                BuildConfig.VERSION_NAME,
-                BuildConfig.VERSION_CODE,
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.padding(start = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun CancelAutoRenewalSection(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(ProfileCardRadius))
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(ProfileCardRadius),
+                )
+                .clickable(onClick = onClick),
+            shape = RoundedCornerShape(ProfileCardRadius),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 0.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.profile_cancel_auto_renewal),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.profile_cancel_auto_renewal_helper),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
+            modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
 }
@@ -372,6 +794,12 @@ private fun formatProfilePhone(phone: String): String {
     }
 }
 
+/** Formats ISO / date strings from subscription-status for display. */
+private fun formatMembershipDate(raw: String?): String? {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return value.take(10)
+}
+
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 private fun ProfileScreenPreview() {
@@ -380,6 +808,12 @@ private fun ProfileScreenPreview() {
             name = "Saif Raza",
             phone = "9876543210",
             profilePhotoUri = null,
+            membershipUiState = MembershipUiState.Premium(
+                endDate = "2026-09-01",
+                nextBillingDate = "2026-09-01",
+                autopayEnabled = true,
+                planType = "monthly",
+            ),
         )
     }
 }

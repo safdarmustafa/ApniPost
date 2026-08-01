@@ -51,6 +51,13 @@ android {
             "SUPABASE_ANON_KEY",
             "\"${supabaseProperty("SUPABASE_ANON_KEY")}\""
         )
+
+        // Cashfree Subscriptions SDK environment: TEST or PRODUCTION
+        buildConfigField(
+            "String",
+            "CASHFREE_ENV",
+            "\"${supabaseProperty("CASHFREE_ENV").ifBlank { "TEST" }}\""
+        )
     }
 
     buildTypes {
@@ -135,6 +142,12 @@ dependencies {
 
     // HTTP Client
     implementation(libs.ktor.client.okhttp)
+
+    // Cashfree Subscriptions Android SDK
+    implementation(libs.cashfree.pg.api)
+
+    // Extended Material icons for Premium UI
+    implementation(libs.androidx.compose.material.icons.extended)
 
     // Testing
     testImplementation(libs.junit)

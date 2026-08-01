@@ -20,8 +20,82 @@ import { validateIndianPhone } from "../_shared/validation.ts";
 /** Only local plan currently offered; Cashfree plan comes from CASHFREE_PLAN_ID. */
 const LOCAL_PLAN_TYPE = "monthly";
 
+/** Cashfree UPI Autopay FCD cutoff in IST (hour, 24h). Before → T+1; at/after → T+2. */
+const UPI_FIRST_CHARGE_CUTOFF_HOUR_IST = 21;
+
+/** Extra minutes added to mirrored local time so FCD is safely after auth. */
+const FIRST_CHARGE_SAFETY_BUFFER_MINUTES = 2;
+
+/** Fixed IST offset (Asia/Kolkata has no DST). */
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
 interface CreateSubscriptionBody {
   phone?: unknown;
+}
+
+/**
+ * PERIODIC subscription_first_charge_time (FCD) in Asia/Kolkata.
+ * Mirrors current IST wall-clock onto T+1 or T+2 per Cashfree UPI rules,
+ * then adds a small safety buffer.
+ * @see https://www.cashfree.com/docs/payments/subscription/create
+ */
+function calculateSubscriptionFirstChargeTime(): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+
+  const value = (type: Intl.DateTimeFormatPartTypes): number => {
+    const part = parts.find((p) => p.type === type)?.value;
+    if (!part) {
+      throw new Error(`Unable to resolve IST ${type}`);
+    }
+    return Number(part);
+  };
+
+  const year = value("year");
+  const month = value("month");
+  const day = value("day");
+  const hour = value("hour");
+  const minute = value("minute");
+  const second = value("second");
+
+  const daysToAdd = hour < UPI_FIRST_CHARGE_CUTOFF_HOUR_IST ? 1 : 2;
+
+  // Interpret IST wall time as UTC components, then shift by IST offset.
+  let utcMs =
+    Date.UTC(year, month - 1, day, hour, minute, second) - IST_OFFSET_MS;
+  utcMs += daysToAdd * 24 * 60 * 60 * 1000;
+  utcMs += FIRST_CHARGE_SAFETY_BUFFER_MINUTES * 60 * 1000;
+
+  // Convert back to IST wall components for +05:30 ISO8601.
+  const ist = new Date(utcMs + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(ist.getUTCDate()).padStart(2, "0");
+  const h = String(ist.getUTCHours()).padStart(2, "0");
+  const mi = String(ist.getUTCMinutes()).padStart(2, "0");
+  const s = String(ist.getUTCSeconds()).padStart(2, "0");
+  return `${y}-${m}-${d}T${h}:${mi}:${s}+05:30`;
+}
+
+/** Reads CASHFREE_AUTHORIZATION_AMOUNT; rejects missing/non-numeric/negative values. */
+function requireAuthorizationAmount(): number {
+  const authorizationAmount = Number(
+    requireEnv("CASHFREE_AUTHORIZATION_AMOUNT"),
+  );
+  if (!Number.isFinite(authorizationAmount) || authorizationAmount < 0) {
+    throw new Error(
+      "Invalid CASHFREE_AUTHORIZATION_AMOUNT: expected a non-negative number",
+    );
+  }
+  return authorizationAmount;
 }
 
 interface CashfreeSubscriptionResponse {
@@ -65,6 +139,7 @@ Deno.serve(async (req) => {
     const planId = requireEnv("CASHFREE_PLAN_ID");
     requireEnv("CASHFREE_CLIENT_ID");
     requireEnv("CASHFREE_CLIENT_SECRET");
+    const authorizationAmount = requireAuthorizationAmount();
 
     const supabase = createServiceClient();
 
@@ -123,8 +198,10 @@ Deno.serve(async (req) => {
     const subscriptionId = `apnipost_${userId}_${crypto.randomUUID()}`;
     const idempotencyKey = crypto.randomUUID();
 
+    // Cashfree requires customer_email; users table has no verified email.
     const customerDetails: Record<string, string> = {
       customer_phone: userPhone,
+      customer_email: `${userPhone}@apnipost.app`,
     };
     if (typeof user.name === "string" && user.name.trim().length > 0) {
       customerDetails.customer_name = user.name.trim();
@@ -144,6 +221,11 @@ Deno.serve(async (req) => {
         plan_details: {
           plan_id: planId,
         },
+        authorization_details: {
+          authorization_amount: authorizationAmount,
+          authorization_amount_refund: false,
+        },
+        subscription_first_charge_time: calculateSubscriptionFirstChargeTime(),
       },
       {
         "x-request-id": idempotencyKey,

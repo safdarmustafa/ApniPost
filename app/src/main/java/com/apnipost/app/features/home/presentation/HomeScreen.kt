@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -98,6 +100,16 @@ private val CategoryChipHeight = 32.dp
 private val ChipSelectionAnimMillis = 180
 private val CategoryChipShape = RoundedCornerShape(percent = 50)
 private val MoreSheetTopCorner = 28.dp
+
+// Deep Blue + White branding (same values as Subscription / Profile screens)
+private val HomeDeepBlue = Color(0xFF0B1F4D)
+private val HomeAccentBlue = Color(0xFF2F80ED)
+private val HomeAccentBlueSoft = Color(0xFF2F80ED).copy(alpha = 0.12f)
+private val HomeSurface = Color.White
+private val HomeOnSurface = Color(0xFF0F172B)
+private val HomeOnSurfaceMuted = Color(0xFF64748B)
+/** Official WhatsApp brand green — Share button only. */
+private val HomeWhatsAppGreen = Color(0xFF25D366)
 
 /**
  * Home is the only working screen (Crafto-style).
@@ -380,6 +392,7 @@ fun HomeScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = HomeSurface,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             HomeTopBar(
@@ -451,6 +464,7 @@ fun HomeScreen(
         ModalBottomSheet(
             onDismissRequest = { showPhotoSheet = false },
             sheetState = photoSheetState,
+            containerColor = HomeSurface,
         ) {
             ChangePhotoBottomSheetContent(
                 onTakePhotoClick = { onTakePhotoClick() },
@@ -469,6 +483,7 @@ fun HomeScreen(
         ModalBottomSheet(
             onDismissRequest = { showMoreSheet = false },
             sheetState = moreSheetState,
+            containerColor = HomeSurface,
             shape = RoundedCornerShape(
                 topStart = MoreSheetTopCorner,
                 topEnd = MoreSheetTopCorner,
@@ -506,11 +521,13 @@ private fun ChangePhotoBottomSheetContent(
             text = stringResource(R.string.home_change_your_photo),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
+            color = HomeOnSurface,
             modifier = Modifier.padding(bottom = 8.dp),
         )
         TextButton(
             onClick = onTakePhotoClick,
             modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColors(contentColor = HomeAccentBlue),
         ) {
             Text(
                 text = stringResource(R.string.home_take_photo),
@@ -521,6 +538,7 @@ private fun ChangePhotoBottomSheetContent(
         TextButton(
             onClick = onChooseFromLibraryClick,
             modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColors(contentColor = HomeAccentBlue),
         ) {
             Text(
                 text = stringResource(R.string.home_choose_from_library),
@@ -547,6 +565,7 @@ private fun MoreCategoriesBottomSheetContent(
             text = "More Categories",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
+            color = HomeDeepBlue,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -580,6 +599,7 @@ private fun HomeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding(),
+        color = HomeSurface,
         tonalElevation = 1.dp,
         shadowElevation = 2.dp,
     ) {
@@ -592,7 +612,7 @@ private fun HomeTopBar(
         ) {
             Text(
                 text = stringResource(R.string.app_name),
-                color = MaterialTheme.colorScheme.primary,
+                color = HomeDeepBlue,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -601,8 +621,8 @@ private fun HomeTopBar(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .background(HomeAccentBlueSoft)
+                    .border(1.5.dp, HomeAccentBlue.copy(alpha = 0.35f), CircleShape)
                     .clickable(onClick = onProfileClick),
                 contentAlignment = Alignment.Center,
             ) {
@@ -728,7 +748,7 @@ private fun PostSection(
                 Text(
                     text = "No templates found",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = HomeOnSurfaceMuted,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -747,16 +767,19 @@ private fun PostsLoadingCard(
                 .fillMaxWidth()
                 .height(previewHeight)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                .background(HomeAccentBlueSoft),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(modifier = Modifier.size(40.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(40.dp),
+                    color = HomeAccentBlue,
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "Loading posts...",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = HomeOnSurfaceMuted,
                 )
             }
         }
@@ -783,16 +806,19 @@ private fun HomeCategoryChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            borderColor = HomeDeepBlue.copy(alpha = 0.25f),
             selectedBorderColor = Color.Transparent,
             borderWidth = 1.dp,
             selectedBorderWidth = 0.dp,
         ),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            labelColor = MaterialTheme.colorScheme.onSurface,
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = HomeSurface,
+            labelColor = HomeDeepBlue,
+            iconColor = HomeDeepBlue,
+            selectedContainerColor = HomeAccentBlue,
+            selectedLabelColor = Color.White,
+            selectedLeadingIconColor = Color.White,
+            selectedTrailingIconColor = Color.White,
         ),
         label = {
             Row(
@@ -864,13 +890,6 @@ private fun PostFeedItem(
                     onGeometryMeasured = { templateGeometry = it },
                     modifier = Modifier.fillMaxSize(),
                 )
-
-                MediaTypeBadge(
-                    type = "IMAGE",
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp),
-                )
             }
         }
 
@@ -882,12 +901,22 @@ private fun PostFeedItem(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
+                Button(
                     onClick = { onWhatsappShareClick(templateGeometry) },
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
                     shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HomeWhatsAppGreen,
+                        contentColor = Color.White,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp,
+                        focusedElevation = 2.dp,
+                        hoveredElevation = 3.dp,
+                    ),
                 ) {
                     Text(
                         text = stringResource(R.string.home_whatsapp_share),
@@ -895,12 +924,22 @@ private fun PostFeedItem(
                         maxLines = 1,
                     )
                 }
-                OutlinedButton(
+                Button(
                     onClick = { onDownloadClick(templateGeometry) },
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
                     shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HomeAccentBlue,
+                        contentColor = Color.White,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp,
+                        focusedElevation = 2.dp,
+                        hoveredElevation = 3.dp,
+                    ),
                 ) {
                     Text(
                         text = stringResource(R.string.home_download),
@@ -917,6 +956,12 @@ private fun PostFeedItem(
                     .fillMaxWidth()
                     .height(48.dp),
                 shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HomeDeepBlue,
+                    contentColor = Color.White,
+                    disabledContainerColor = HomeDeepBlue.copy(alpha = 0.4f),
+                    disabledContentColor = Color.White.copy(alpha = 0.8f),
+                ),
             ) {
                 Text(
                     text = stringResource(R.string.home_change_your_photo),

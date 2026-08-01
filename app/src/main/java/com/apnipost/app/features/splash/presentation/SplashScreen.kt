@@ -40,11 +40,12 @@ import com.apnipost.app.core.theme.ApniPostTheme
 
 /**
  * Splash: session check → [AppInitializer.initialize] → navigate only on Success.
+ * Caller decides Home vs Subscription after Premium check.
  */
 @Composable
 fun SplashScreen(
     onNavigateToLogin: () -> Unit,
-    onNavigateToHome: () -> Unit,
+    onNavigateAfterStartup: () -> Unit,
     hasValidSession: suspend () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -65,7 +66,7 @@ fun SplashScreen(
         when (val result = AppInitializer.initialize()) {
             StartupResult.Success -> {
                 isInitializing = false
-                onNavigateToHome()
+                onNavigateAfterStartup()
             }
             is StartupResult.Failure -> {
                 isInitializing = false
@@ -135,7 +136,7 @@ private fun SplashScreenPreview() {
     ApniPostTheme {
         SplashScreen(
             onNavigateToLogin = {},
-            onNavigateToHome = {},
+            onNavigateAfterStartup = {},
             hasValidSession = { false },
         )
     }

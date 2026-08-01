@@ -17,4 +17,8 @@ object AppConfig {
 
     val supabaseAnonKey: String
         get() = BuildConfig.SUPABASE_ANON_KEY
+
+    /** Cashfree SDK environment: TEST (sandbox) or PRODUCTION. */
+    val cashfreeEnv: String
+        get() = BuildConfig.CASHFREE_ENV
 }
