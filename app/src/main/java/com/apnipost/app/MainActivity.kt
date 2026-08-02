@@ -12,6 +12,7 @@ import com.apnipost.app.core.navigation.AppNavHost
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.home.data.startup.HomeStartupRegistration
 import com.apnipost.app.features.subscription.checkout.SubscriptionCheckoutBridge
+import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
 import com.cashfree.pg.api.CFPaymentGatewayService
 import com.cashfree.pg.core.api.callback.CFSubscriptionResponseCallback
 import com.cashfree.pg.core.api.exception.CFException
@@ -41,10 +42,18 @@ class MainActivity : ComponentActivity(), CFSubscriptionResponseCallback {
     }
 
     override fun onSubscriptionVerify(cfSubscriptionResponse: CFSubscriptionResponse) {
+        SubscriptionPaymentDebug.ensureTimeline("VERIFY")
+        SubscriptionPaymentDebug.log(
+            "VERIFY CALLBACK RECEIVED subscriptionId=${cfSubscriptionResponse.subscriptionId}",
+        )
         SubscriptionCheckoutBridge.onSubscriptionVerify(cfSubscriptionResponse)
     }
 
     override fun onSubscriptionFailure(cfErrorResponse: CFErrorResponse) {
+        SubscriptionPaymentDebug.ensureTimeline("FAILURE")
+        SubscriptionPaymentDebug.log(
+            "FAILURE CALLBACK RECEIVED message=${cfErrorResponse.message}",
+        )
         SubscriptionCheckoutBridge.onSubscriptionFailure(cfErrorResponse)
     }
 

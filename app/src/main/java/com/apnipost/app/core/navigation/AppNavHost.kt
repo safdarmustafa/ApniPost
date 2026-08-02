@@ -444,6 +444,9 @@ fun AppNavHost() {
                     }
                 },
                 onContinueClick = subscriptionViewModel::onContinueClick,
+                onStatusCheckClick = subscriptionViewModel::onStatusCheckClick,
+                onRetryPaymentClick = subscriptionViewModel::onRetryPaymentClick,
+                onNotNowClick = subscriptionViewModel::onNotNowClick,
             )
         }
 

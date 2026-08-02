@@ -1,5 +1,6 @@
 package com.apnipost.app.features.subscription.presentation
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apnipost.app.R
 import com.apnipost.app.core.theme.ApniPostTheme
+import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
 import kotlinx.coroutines.delay
 
 private val PremiumPrimary = Color(0xFF0B1F4D)
@@ -87,12 +90,22 @@ fun SubscriptionScreen(
     uiState: SubscriptionUiState,
     onBackClick: () -> Unit,
     onContinueClick: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onStatusCheckClick: () -> Unit = {},
+    onRetryPaymentClick: () -> Unit = {},
+    onNotNowClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(40)
         visible = true
+    }
+
+    val context = LocalContext.current
+    LaunchedEffect(uiState.toastNonce) {
+        if (uiState.toastNonce == 0L) return@LaunchedEffect
+        val message = uiState.toastMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
     Box(
@@ -189,25 +202,55 @@ fun SubscriptionScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                uiState.errorMessage?.let { message ->
-                    StatusBanner(message = message, isError = true)
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-                uiState.infoMessage?.let { message ->
-                    StatusBanner(message = message, isError = false)
-                    Spacer(modifier = Modifier.height(10.dp))
+                // Cancel UI is a full-screen modal overlay — not an in-scroll banner.
+                if (!uiState.showPaymentCancelled) {
+                    uiState.errorMessage?.let { message ->
+                        StatusBanner(message = message, isError = true)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    uiState.infoMessage?.let { message ->
+                        StatusBanner(message = message, isError = false)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(100.dp))
             }
         }
 
-        StickyCtaBar(
-            isPremium = uiState.isPremium,
-            isBusy = uiState.isLoading || uiState.isVerifying,
-            onContinueClick = onContinueClick,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        val showCancelModal = uiState.showPaymentCancelled && !uiState.isPremium
+        val isBusy = uiState.isLoading || uiState.isVerifying || uiState.isCheckoutInProgress
+
+        // TEMP debug: log whenever Continue busy state changes.
+        LaunchedEffect(
+            isBusy,
+            uiState.isLoading,
+            uiState.isVerifying,
+            uiState.isCheckoutInProgress,
+        ) {
+            SubscriptionPaymentDebug.log(
+                "UI isBusy=$isBusy " +
+                    "(isLoading=${uiState.isLoading} isVerifying=${uiState.isVerifying} " +
+                    "isCheckoutInProgress=${uiState.isCheckoutInProgress} " +
+                    "showCancelModal=$showCancelModal)",
+            )
+        }
+
+        if (showCancelModal) {
+            PaymentCancelledModal(
+                isRetryBusy = isBusy,
+                onRetryPaymentClick = onRetryPaymentClick,
+                onNotNowClick = onNotNowClick,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            StickyCtaBar(
+                isPremium = uiState.isPremium,
+                isBusy = isBusy,
+                onContinueClick = onContinueClick,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 }
 
@@ -505,6 +548,113 @@ private fun StatusBanner(message: String, isError: Boolean) {
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         )
+    }
+}
+
+@Composable
+private fun PaymentCancelledModal(
+    isRetryBusy: Boolean,
+    onRetryPaymentClick: () -> Unit,
+    onNotNowClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(horizontal = 24.dp)
+            .navigationBarsPadding()
+            .statusBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.subscription_payment_cancel_title),
+                    color = PremiumPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.subscription_payment_cancel_body),
+                    color = PremiumMuted,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(PremiumPrimary, PremiumAccent),
+                            ),
+                        )
+                        .pointerInput(isRetryBusy) {
+                            detectTapGestures(
+                                onPress = {
+                                    if (isRetryBusy) return@detectTapGestures
+                                    tryAwaitRelease()
+                                    onRetryPaymentClick()
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isRetryBusy) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.subscription_retry_payment),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.5.dp, PremiumPrimary.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .pointerInput(isRetryBusy) {
+                            detectTapGestures(
+                                onPress = {
+                                    if (isRetryBusy) return@detectTapGestures
+                                    tryAwaitRelease()
+                                    onNotNowClick()
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.subscription_not_now),
+                        color = PremiumPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                    )
+                }
+            }
+        }
     }
 }
 

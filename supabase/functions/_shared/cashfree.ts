@@ -102,3 +102,55 @@ export async function cashfreeFetch<T = unknown>(
 
   return payload as T;
 }
+
+/** Result of a best-effort Cashfree subscription cancel. Never throws to callers. */
+export type CancelCashfreeSubscriptionResult = {
+  success: boolean;
+  /** True when cancel was not attempted (e.g. blank id). */
+  skipped?: boolean;
+  detail?: string;
+};
+
+/**
+ * Cancels a Cashfree subscription via Manage Subscription API.
+ *
+ * POST /subscriptions/{subscription_id}/manage
+ * body: { subscription_id, action: "CANCEL" }
+ *
+ * Reusable for pending recovery cleanup and future Cancel Auto Renewal.
+ * Does not throw — callers decide whether failure is fatal.
+ *
+ * @see https://www.cashfree.com/docs/api-reference/payments/latest/subscription/manage-subscription
+ */
+export async function cancelCashfreeSubscription(
+  subscriptionId: string,
+): Promise<CancelCashfreeSubscriptionResult> {
+  const id = subscriptionId.trim();
+  if (!id) {
+    return {
+      success: false,
+      skipped: true,
+      detail: "empty cashfree_subscription_id",
+    };
+  }
+
+  try {
+    const idempotencyKey = crypto.randomUUID();
+    await cashfreeFetch(
+      `/subscriptions/${encodeURIComponent(id)}/manage`,
+      "POST",
+      {
+        subscription_id: id,
+        action: "CANCEL",
+      },
+      {
+        "x-request-id": idempotencyKey,
+        "x-idempotency-key": idempotencyKey,
+      },
+    );
+    return { success: true };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { success: false, detail };
+  }
+}

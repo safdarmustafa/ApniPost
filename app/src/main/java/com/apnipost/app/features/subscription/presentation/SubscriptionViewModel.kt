@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.core.session.model.SubscriptionStatus
 import com.apnipost.app.features.subscription.checkout.SubscriptionCheckoutBridge
+import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
 import com.apnipost.app.features.subscription.data.remote.CreateSubscriptionData
 import com.apnipost.app.features.subscription.data.repository.SubscriptionRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,8 +22,15 @@ data class SubscriptionUiState(
     val status: String? = null,
     val isLoading: Boolean = false,
     val isVerifying: Boolean = false,
+    /** True after checkout session is ready until Verify or Failure callback (or launch fail). */
+    val isCheckoutInProgress: Boolean = false,
+    /** Cashfree cancel / checkout failure — Retry Payment / Not Now modal. */
+    val showPaymentCancelled: Boolean = false,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
+    /** One-shot Hinglish toast after Cashfree Failure/Cancel (Screen shows Toast). */
+    val toastMessage: String? = null,
+    val toastNonce: Long = 0L,
     val checkoutReady: CheckoutSession? = null,
     val premiumUnlocked: Boolean = false,
 )
@@ -44,9 +53,66 @@ class SubscriptionViewModel(
     private val _uiState = MutableStateFlow(SubscriptionUiState())
     val uiState: StateFlow<SubscriptionUiState> = _uiState.asStateFlow()
 
+    /**
+     * Last Cashfree checkout session from a successful create-subscription.
+     * Reused on Retry / pending so we reopen checkout without creating a duplicate.
+     */
+    private var lastCheckoutSession: CheckoutSession? = null
+
+    /** In-flight success verification; cancelled immediately on Failure/Cancel. */
+    private var premiumVerifyJob: Job? = null
+
+    /** In-flight create-subscription; cancelled on Failure so late results cannot re-arm checkout. */
+    private var createSubscriptionJob: Job? = null
+
+    /**
+     * True only between an explicit Continue/Retry tap and Failure / launch settle.
+     * Prevents late create results from setting isCheckoutInProgress without a user tap.
+     */
+    private var userCheckoutArmed: Boolean = false
+
     init {
+        observeBusyFlagChanges()
         refreshStatus(showLoading = true)
         observeCheckoutEvents()
+    }
+
+    /** TEMP debug: log every change to CTA busy flags. */
+    private fun observeBusyFlagChanges() {
+        viewModelScope.launch {
+            var prev = _uiState.value
+            _uiState.collect { next ->
+                if (prev.isLoading != next.isLoading) {
+                    SubscriptionPaymentDebug.log(
+                        "isLoading ${prev.isLoading} -> ${next.isLoading}",
+                    )
+                }
+                if (prev.isVerifying != next.isVerifying) {
+                    SubscriptionPaymentDebug.log(
+                        "isVerifying ${prev.isVerifying} -> ${next.isVerifying}",
+                    )
+                }
+                if (prev.isCheckoutInProgress != next.isCheckoutInProgress) {
+                    SubscriptionPaymentDebug.log(
+                        "isCheckoutInProgress ${prev.isCheckoutInProgress} -> ${next.isCheckoutInProgress}",
+                    )
+                    if (!prev.isCheckoutInProgress && next.isCheckoutInProgress) {
+                        // Next VERIFY/FAILURE callback becomes 00:00 on the timeline.
+                        SubscriptionPaymentDebug.armForNextCallback("checkoutInProgress=true")
+                    }
+                }
+                val prevBusy = prev.isLoading || prev.isVerifying || prev.isCheckoutInProgress
+                val nextBusy = next.isLoading || next.isVerifying || next.isCheckoutInProgress
+                if (prevBusy != nextBusy) {
+                    SubscriptionPaymentDebug.log(
+                        "VM busyCombo $prevBusy -> $nextBusy " +
+                            "(loading=${next.isLoading} verifying=${next.isVerifying} " +
+                            "checkout=${next.isCheckoutInProgress})",
+                    )
+                }
+                prev = next
+            }
+        }
     }
 
     fun consumeError() {
@@ -68,13 +134,15 @@ class SubscriptionViewModel(
     fun refreshStatus(showLoading: Boolean = false) {
         if (phone.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "फ़ोन नंबर नहीं मिला। कृपया फिर से लॉगिन करें।")
+                it.copy(errorMessage = MSG_PHONE_MISSING)
             }
             return
         }
         viewModelScope.launch {
             if (showLoading) {
-                _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+                _uiState.update {
+                    it.copy(isLoading = true, errorMessage = null, infoMessage = null)
+                }
             }
             repository.getSubscriptionStatus(phone)
                 .onSuccess { data ->
@@ -84,6 +152,7 @@ class SubscriptionViewModel(
                             isPremium = data.isPremium,
                             status = data.status,
                             errorMessage = null,
+                            showPaymentCancelled = if (data.isPremium) false else it.showPaymentCancelled,
                         )
                     }
                     if (data.isPremium) {
@@ -94,7 +163,7 @@ class SubscriptionViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = error.message ?: "सब्सक्रिप्शन स्थिति लोड नहीं हो सकी।",
+                            errorMessage = hinglishFromThrowable(error, MSG_STATUS_LOAD_FAIL),
                         )
                     }
                 }
@@ -104,15 +173,28 @@ class SubscriptionViewModel(
     fun onContinueClick() {
         if (phone.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "फ़ोन नंबर नहीं मिला। कृपया फिर से लॉगिन करें।")
+                it.copy(errorMessage = MSG_PHONE_MISSING)
             }
             return
         }
-        if (_uiState.value.isLoading || _uiState.value.isVerifying) return
+        val state = _uiState.value
+        if (state.isLoading || state.isVerifying || state.isCheckoutInProgress) return
 
-        viewModelScope.launch {
+        // User explicitly pressed Continue — only now may Verify be accepted again.
+        armCheckoutForUserTap()
+
+        // Pending subscription already created — reopen cached Cashfree session (no duplicate).
+        if (relaunchCachedCheckout()) return
+
+        createSubscriptionJob?.cancel()
+        createSubscriptionJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(isLoading = true, errorMessage = null, infoMessage = null)
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    infoMessage = null,
+                    showPaymentCancelled = false,
+                )
             }
 
             repository.createSubscription(phone)
@@ -120,49 +202,179 @@ class SubscriptionViewModel(
                     handleCreateSubscriptionResult(data)
                 }
                 .onFailure { error ->
+                    userCheckoutArmed = false
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = error.message
-                                ?: "सब्सक्रिप्शन शुरू नहीं हो सका। कृपया फिर कोशिश करें।",
+                            errorMessage = hinglishFromThrowable(error, MSG_CREATE_FAIL),
+                            showPaymentCancelled = false,
                         )
                     }
                 }
         }
     }
 
-    fun onCheckoutLaunchFailed(message: String) {
+    /** Dismiss cancel modal only — return to default subscription CTA. */
+    fun onNotNowClick() {
         _uiState.update {
             it.copy(
+                showPaymentCancelled = false,
+                errorMessage = null,
+                infoMessage = null,
                 isLoading = false,
                 isVerifying = false,
-                errorMessage = message.ifBlank { "पेमेंट चेकआउट नहीं खुल सका।" },
+                isCheckoutInProgress = false,
             )
         }
     }
 
+    /**
+     * Retry from cancel modal: clear cancel UI, reopen existing Cashfree checkout.
+     * Does not create a new subscription when a cached session exists.
+     */
+    fun onRetryPaymentClick() {
+        if (phone.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    showPaymentCancelled = false,
+                    errorMessage = MSG_PHONE_MISSING,
+                )
+            }
+            return
+        }
+        val state = _uiState.value
+        if (state.isLoading || state.isVerifying || state.isCheckoutInProgress) return
+
+        _uiState.update {
+            it.copy(
+                showPaymentCancelled = false,
+                errorMessage = null,
+                infoMessage = null,
+                isLoading = false,
+                isVerifying = false,
+            )
+        }
+
+        // User explicitly pressed Retry — only now may Verify be accepted again.
+        armCheckoutForUserTap()
+
+        if (relaunchCachedCheckout()) return
+
+        // No cached session — fall back to create-subscription (first-time / process death).
+        onContinueClick()
+    }
+
+    /**
+     * Kept so existing AppNavHost wiring compiles. Status Check UI removed.
+     */
+    fun onStatusCheckClick() = Unit
+
+    fun onCheckoutLaunchFailed(@Suppress("UNUSED_PARAMETER") message: String) {
+        userCheckoutArmed = false
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isVerifying = false,
+                isCheckoutInProgress = false,
+                checkoutReady = null,
+                showPaymentCancelled = false,
+                errorMessage = MSG_CHECKOUT_OPEN_FAIL,
+                infoMessage = null,
+            )
+        }
+    }
+
+    /**
+     * Only Continue / Retry may clear Failure suppression and arm a new Cashfree launch.
+     */
+    private fun armCheckoutForUserTap() {
+        ignoreVerifyUntilNextCheckout = false
+        userCheckoutArmed = true
+        SubscriptionPaymentDebug.log("armCheckoutForUserTap ignore=false armed=true")
+    }
+
+    /**
+     * Re-emits [lastCheckoutSession] so AppNavHost launches Cashfree again.
+     * @return true if a cached session was launched.
+     */
+    private fun relaunchCachedCheckout(): Boolean {
+        val cached = lastCheckoutSession ?: return false
+        if (!userCheckoutArmed) {
+            SubscriptionPaymentDebug.log("relaunchCachedCheckout BLOCKED (not user-armed)")
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isVerifying = false,
+                isCheckoutInProgress = true,
+                showPaymentCancelled = false,
+                errorMessage = null,
+                infoMessage = null,
+                // New instance so LaunchedEffect(checkoutReady) always re-runs after null consume.
+                checkoutReady = CheckoutSession(
+                    subscriptionId = cached.subscriptionId,
+                    subscriptionSessionId = cached.subscriptionSessionId,
+                ),
+            )
+        }
+        return true
+    }
+
     private suspend fun handleCreateSubscriptionResult(data: CreateSubscriptionData) {
+        // Late create after Failure/Cancel must not re-arm checkout or clear ignore.
+        if (!userCheckoutArmed || ignoreVerifyUntilNextCheckout) {
+            SubscriptionPaymentDebug.log(
+                "handleCreateSubscriptionResult DISCARDED " +
+                    "armed=$userCheckoutArmed ignore=$ignoreVerifyUntilNextCheckout",
+            )
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isVerifying = false,
+                    isCheckoutInProgress = false,
+                    checkoutReady = null,
+                )
+            }
+            return
+        }
+
         if (data.alreadyExists) {
             when (data.status?.lowercase()) {
                 "active" -> {
-                    _uiState.update { it.copy(isLoading = false) }
-                    verifyPremiumFromBackend(showSuccess = true)
-                }
-                "pending" -> {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            isVerifying = true,
-                            infoMessage = "पेमेंट की पुष्टि हो रही है। कृपया प्रतीक्षा करें…",
+                            errorMessage = null,
+                            infoMessage = null,
+                            showPaymentCancelled = false,
                         )
                     }
                     verifyPremiumFromBackend(showSuccess = true)
                 }
-                else -> {
+                "pending" -> {
+                    // Reopen existing checkout — do NOT verify-only (that blocked Cashfree).
+                    if (relaunchCachedCheckout()) return
+                    userCheckoutArmed = false
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            infoMessage = "इस अकाउंट पर सब्सक्रिप्शन पहले से मौजूद है।",
+                            isVerifying = false,
+                            isCheckoutInProgress = false,
+                            showPaymentCancelled = false,
+                            errorMessage = MSG_SESSION_EXPIRED,
+                            infoMessage = null,
+                        )
+                    }
+                }
+                else -> {
+                    userCheckoutArmed = false
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = null,
+                            infoMessage = MSG_ALREADY_EXISTS,
+                            showPaymentCancelled = false,
                         )
                     }
                     refreshStatus()
@@ -174,22 +386,35 @@ class SubscriptionViewModel(
         val subscriptionId = data.subscription_id?.takeIf { it.isNotBlank() }
         val sessionId = data.subscription_session_id?.takeIf { it.isNotBlank() }
         if (subscriptionId == null || sessionId == null) {
+            userCheckoutArmed = false
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    errorMessage = "चेकआउट सेशन अधूरा है। कृपया फिर कोशिश करें।",
+                    isCheckoutInProgress = false,
+                    showPaymentCancelled = false,
+                    errorMessage = MSG_SESSION_INCOMPLETE,
                 )
             }
             return
         }
 
+        val session = CheckoutSession(
+            subscriptionId = subscriptionId,
+            subscriptionSessionId = sessionId,
+        )
+        lastCheckoutSession = session
+
+        // Lock Continue until Verify / Failure / launch fail (AppNavHost launches SDK next).
+        // ignoreVerifyUntilNextCheckout stays false from armCheckoutForUserTap() only.
         _uiState.update {
             it.copy(
                 isLoading = false,
-                checkoutReady = CheckoutSession(
-                    subscriptionId = subscriptionId,
-                    subscriptionSessionId = sessionId,
-                ),
+                isVerifying = false,
+                isCheckoutInProgress = true,
+                showPaymentCancelled = false,
+                errorMessage = null,
+                infoMessage = null,
+                checkoutReady = session,
             )
         }
     }
@@ -199,27 +424,127 @@ class SubscriptionViewModel(
             SubscriptionCheckoutBridge.events.collect { event ->
                 when (event) {
                     is SubscriptionCheckoutBridge.Event.Verify -> {
-                        _uiState.update {
-                            it.copy(
-                                isVerifying = true,
-                                infoMessage = "आपके पेमेंट की पुष्टि हो रही है…",
-                                errorMessage = null,
-                            )
+                        SubscriptionPaymentDebug.log(
+                            "VM Event.Verify ignore=$ignoreVerifyUntilNextCheckout",
+                        )
+                        // Stale Verify after Failure/Cancel must not re-lock Continue (~12s poll).
+                        if (ignoreVerifyUntilNextCheckout) {
+                            SubscriptionPaymentDebug.log("VM Event.Verify IGNORED")
+                            return@collect
                         }
-                        verifyPremiumFromBackend(showSuccess = true)
+                        premiumVerifyJob?.cancel()
+                        premiumVerifyJob = viewModelScope.launch {
+                            // Re-check: Failure may have won the race after this job was scheduled.
+                            if (ignoreVerifyUntilNextCheckout) {
+                                SubscriptionPaymentDebug.log(
+                                    "VM Verify launch aborted (ignore set before isVerifying)",
+                                )
+                                return@launch
+                            }
+                            _uiState.update {
+                                it.copy(
+                                    isCheckoutInProgress = false,
+                                    isVerifying = true,
+                                    infoMessage = MSG_VERIFYING,
+                                    errorMessage = null,
+                                    showPaymentCancelled = false,
+                                )
+                            }
+                            verifyPremiumFromBackend(showSuccess = true)
+                        }
                     }
                     is SubscriptionCheckoutBridge.Event.Failure -> {
+                        SubscriptionPaymentDebug.log(
+                            "VM Event.Failure message=${event.message}",
+                        )
+                        // Stop ALL CTA loading. Stay idle until user taps Continue again.
+                        ignoreVerifyUntilNextCheckout = true
+                        userCheckoutArmed = false
+                        createSubscriptionJob?.cancel()
+                        createSubscriptionJob = null
+                        premiumVerifyJob?.cancel()
+                        premiumVerifyJob = null
+                        val toast = toastForCheckoutFailure(event.message)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
                                 isVerifying = false,
-                                errorMessage = event.message,
+                                isCheckoutInProgress = false,
+                                checkoutReady = null,
+                                showPaymentCancelled = false,
+                                errorMessage = null,
+                                infoMessage = null,
+                                toastMessage = toast,
+                                toastNonce = System.currentTimeMillis(),
                             )
                         }
-                        // Still refresh — webhook may have activated despite SDK cancel path.
-                        refreshStatus()
+                        refreshStatusAfterPaymentCancelled()
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * After cancel/fail: check if webhook already activated Premium.
+     * Does not set loading / modal — CTA stays ready for immediate retry.
+     */
+    private fun refreshStatusAfterPaymentCancelled() {
+        SubscriptionPaymentDebug.log(
+            "refreshStatusAfterPaymentCancelled ENTER ignore=$ignoreVerifyUntilNextCheckout",
+        )
+        if (phone.isBlank()) {
+            SubscriptionPaymentDebug.log("refreshStatusAfterPaymentCancelled EXIT phoneBlank")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.getSubscriptionStatus(phone)
+                    .onSuccess { data ->
+                        if (data.isPremium) {
+                            persistPremiumSession()
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isVerifying = false,
+                                    isCheckoutInProgress = false,
+                                    isPremium = true,
+                                    status = data.status,
+                                    showPaymentCancelled = false,
+                                    premiumUnlocked = true,
+                                    errorMessage = null,
+                                    infoMessage = null,
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isVerifying = false,
+                                    isCheckoutInProgress = false,
+                                    isPremium = false,
+                                    status = data.status,
+                                    showPaymentCancelled = false,
+                                    errorMessage = null,
+                                    infoMessage = null,
+                                )
+                            }
+                        }
+                    }
+                    .onFailure {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isVerifying = false,
+                                isCheckoutInProgress = false,
+                                showPaymentCancelled = false,
+                                errorMessage = null,
+                                infoMessage = null,
+                            )
+                        }
+                    }
+            } finally {
+                SubscriptionPaymentDebug.log("refreshStatusAfterPaymentCancelled EXIT")
             }
         }
     }
@@ -229,46 +554,116 @@ class SubscriptionViewModel(
      * Never unlocks Premium from Cashfree SDK callbacks alone.
      */
     private suspend fun verifyPremiumFromBackend(showSuccess: Boolean) {
-        _uiState.update { it.copy(isVerifying = true) }
+        SubscriptionPaymentDebug.log(
+            "verifyPremiumFromBackend ENTER showSuccess=$showSuccess " +
+                "ignore=$ignoreVerifyUntilNextCheckout",
+        )
+        var exitReason = "completed"
+        try {
+            _uiState.update {
+                it.copy(
+                    isVerifying = true,
+                    errorMessage = null,
+                    infoMessage = MSG_VERIFYING,
+                    showPaymentCancelled = false,
+                )
+            }
 
-        var unlocked = false
-        repeat(STATUS_POLL_ATTEMPTS) { attempt ->
-            val result = repository.getSubscriptionStatus(phone)
-            result.onSuccess { data ->
-                _uiState.update {
-                    it.copy(
-                        isPremium = data.isPremium,
-                        status = data.status,
-                    )
-                }
-                if (data.isPremium) {
-                    unlocked = true
-                    persistPremiumSession()
+            var unlocked = false
+            var sawStatusResponse = false
+            var sawNetworkFailure = false
+            var sawOtherFailure = false
+
+            repeat(STATUS_POLL_ATTEMPTS) { attempt ->
+                if (ignoreVerifyUntilNextCheckout) {
                     _uiState.update {
                         it.copy(
                             isVerifying = false,
                             isLoading = false,
-                            premiumUnlocked = showSuccess,
-                            infoMessage = null,
-                            errorMessage = null,
                         )
                     }
+                    exitReason = "ignoreVerifyUntilNextCheckout attempt=$attempt"
                     return
                 }
-            }
-            if (attempt < STATUS_POLL_ATTEMPTS - 1) {
-                delay(STATUS_POLL_DELAY_MS)
-            }
-        }
-
-        if (!unlocked) {
-            _uiState.update {
-                it.copy(
-                    isVerifying = false,
-                    isLoading = false,
-                    infoMessage = "पेमेंट मिल गया है। पुष्टि होते ही प्रीमियम सक्रिय हो जाएगा। कृपया थोड़ी देर बाद फिर कोशिश करें।",
+                SubscriptionPaymentDebug.log(
+                    "verifyPremiumFromBackend poll attempt=${attempt + 1}/$STATUS_POLL_ATTEMPTS",
                 )
+                val result = repository.getSubscriptionStatus(phone)
+                result.onSuccess { data ->
+                    sawStatusResponse = true
+                    _uiState.update {
+                        it.copy(
+                            isPremium = data.isPremium,
+                            status = data.status,
+                        )
+                    }
+                    if (data.isPremium) {
+                        unlocked = true
+                        persistPremiumSession()
+                        _uiState.update {
+                            it.copy(
+                                isVerifying = false,
+                                isLoading = false,
+                                isCheckoutInProgress = false,
+                                showPaymentCancelled = false,
+                                premiumUnlocked = showSuccess,
+                                infoMessage = null,
+                                errorMessage = null,
+                            )
+                        }
+                        exitReason = "unlocked"
+                        return
+                    }
+                }.onFailure { error ->
+                    if (isNetworkFailure(error)) {
+                        sawNetworkFailure = true
+                    } else {
+                        sawOtherFailure = true
+                    }
+                }
+                if (attempt < STATUS_POLL_ATTEMPTS - 1) {
+                    delay(STATUS_POLL_DELAY_MS)
+                }
             }
+
+            if (!unlocked) {
+                if (!sawStatusResponse && sawNetworkFailure && !sawOtherFailure) {
+                    _uiState.update {
+                        it.copy(
+                            isVerifying = false,
+                            isLoading = false,
+                            errorMessage = MSG_NETWORK,
+                            infoMessage = null,
+                            showPaymentCancelled = false,
+                        )
+                    }
+                    exitReason = "networkFail"
+                } else if (sawStatusResponse) {
+                    _uiState.update {
+                        it.copy(
+                            isVerifying = false,
+                            isLoading = false,
+                            errorMessage = null,
+                            infoMessage = MSG_STATUS_PENDING,
+                            showPaymentCancelled = false,
+                        )
+                    }
+                    exitReason = "pendingExhausted"
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isVerifying = false,
+                            isLoading = false,
+                            errorMessage = MSG_STATUS_LOAD_FAIL,
+                            infoMessage = null,
+                            showPaymentCancelled = false,
+                        )
+                    }
+                    exitReason = "statusLoadFail"
+                }
+            }
+        } finally {
+            SubscriptionPaymentDebug.log("verifyPremiumFromBackend EXIT reason=$exitReason")
         }
     }
 
@@ -297,7 +692,50 @@ class SubscriptionViewModel(
     }
 
     companion object {
-        private const val STATUS_POLL_ATTEMPTS = 8
-        private const val STATUS_POLL_DELAY_MS = 1_500L
+        private const val STATUS_POLL_ATTEMPTS = 3
+        private const val STATUS_POLL_DELAY_MS = 1_000L
+
+        /**
+         * Sticky across ViewModel recreation: after Failure, stay true until user taps Continue/Retry.
+         * (Instance default would reset to false and let a late Verify start polling.)
+         */
+        @Volatile
+        private var ignoreVerifyUntilNextCheckout: Boolean = false
+
+        private const val MSG_NETWORK = "Internet connect nahi hai."
+        private const val MSG_VERIFYING = "Payment verify ho raha hai."
+        private const val MSG_CHECKOUT_OPEN_FAIL = "Payment screen open nahi ho saki."
+        private const val MSG_STATUS_PENDING = "Payment mil gaya. Premium jaldi active ho jayega."
+        private const val MSG_PHONE_MISSING = "Phone number nahi mila. Phir se login karein."
+        private const val MSG_CREATE_FAIL = "Subscription start nahi ho saki. Phir try karein."
+        private const val MSG_SESSION_INCOMPLETE = "Checkout session incomplete hai. Phir try karein."
+        private const val MSG_SESSION_EXPIRED = "Payment session expire ho gaya. Phir try karein."
+        private const val MSG_ALREADY_EXISTS = "Is account pe subscription pehle se hai."
+        private const val MSG_STATUS_LOAD_FAIL = "Status load nahi ho saka. Phir try karein."
+        private const val MSG_PAYMENT_CANCELLED = "Payment cancel ho gaya."
+        private const val MSG_PAYMENT_FAILED = "Payment complete nahi ho paya. Dobara try karein."
+
+        private fun toastForCheckoutFailure(message: String): String {
+            val lower = message.lowercase()
+            val isCancel = lower.contains("cancel") ||
+                lower.contains("cancelled") ||
+                lower.contains("canceled") ||
+                lower.contains("user_dropped") ||
+                lower.contains("user dropped") ||
+                lower.contains("back")
+            return if (isCancel) MSG_PAYMENT_CANCELLED else MSG_PAYMENT_FAILED
+        }
+
+        private fun isNetworkFailure(error: Throwable): Boolean {
+            val msg = error.message.orEmpty()
+            return msg.contains("Network error", ignoreCase = true) ||
+                msg.contains("Unable to resolve host", ignoreCase = true) ||
+                msg.contains("failed to connect", ignoreCase = true) ||
+                msg.contains("timeout", ignoreCase = true)
+        }
+
+        private fun hinglishFromThrowable(error: Throwable, fallback: String): String {
+            return if (isNetworkFailure(error)) MSG_NETWORK else fallback
+        }
     }
 }

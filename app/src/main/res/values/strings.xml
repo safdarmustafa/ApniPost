@@ -106,4 +106,8 @@
     <string name="subscription_cta">₹3 देकर शुरू करें</string>
     <string name="subscription_cta_active">प्रीमियम सक्रिय है</string>
     <string name="subscription_cta_note">आज केवल ₹3 का ऑथराइजेशन होगा।\nपहला ₹249 भुगतान अगले बिलिंग दिन लिया जाएगा।</string>
+    <string name="subscription_payment_cancel_title">Payment cancel ho gaya</string>
+    <string name="subscription_payment_cancel_body">Koi baat nahi 😊\nJab chahein dobara try kar sakte hain.</string>
+    <string name="subscription_retry_payment">Retry Payment</string>
+    <string name="subscription_not_now">Not Now</string>
 </resources>

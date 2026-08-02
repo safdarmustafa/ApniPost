@@ -3,6 +3,7 @@ package com.apnipost.app.features.subscription.data.repository
 import com.apnipost.app.core.network.SupabaseProvider
 import com.apnipost.app.features.auth.data.remote.AuthApiEnvelope
 import com.apnipost.app.features.auth.data.repository.AuthException
+import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
 import com.apnipost.app.features.subscription.data.remote.CreateSubscriptionData
 import com.apnipost.app.features.subscription.data.remote.CreateSubscriptionRequest
 import com.apnipost.app.features.subscription.data.remote.SubscriptionStatusData
@@ -14,6 +15,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -58,31 +60,51 @@ class SubscriptionRepository(
     }
 
     suspend fun getSubscriptionStatus(phone: String): Result<SubscriptionStatusData> {
-        return invokeFunction(
-            functionName = FUNCTION_SUBSCRIPTION_STATUS,
-            body = json.encodeToString(
-                SubscriptionStatusRequest.serializer(),
-                SubscriptionStatusRequest(phone = phone),
-            ),
-        ) { envelope ->
-            if (!envelope.success) {
-                return@invokeFunction Result.failure(
-                    AuthException(envelope.userMessage(), envelope.error?.code),
-                )
+        SubscriptionPaymentDebug.log("subscription-status START phone=$phone")
+        return try {
+            val result = invokeFunction(
+                functionName = FUNCTION_SUBSCRIPTION_STATUS,
+                body = json.encodeToString(
+                    SubscriptionStatusRequest.serializer(),
+                    SubscriptionStatusRequest(phone = phone),
+                ),
+            ) { envelope ->
+                if (!envelope.success) {
+                    return@invokeFunction Result.failure(
+                        AuthException(envelope.userMessage(), envelope.error?.code),
+                    )
+                }
+                val dataJson = envelope.data
+                    ?: return@invokeFunction Result.failure(
+                        AuthException("Empty subscription-status response."),
+                    )
+                try {
+                    Result.success(
+                        json.decodeFromJsonElement(SubscriptionStatusData.serializer(), dataJson),
+                    )
+                } catch (e: Exception) {
+                    Result.failure(
+                        AuthException(e.message ?: "Invalid subscription-status response."),
+                    )
+                }
             }
-            val dataJson = envelope.data
-                ?: return@invokeFunction Result.failure(
-                    AuthException("Empty subscription-status response."),
-                )
-            try {
-                Result.success(
-                    json.decodeFromJsonElement(SubscriptionStatusData.serializer(), dataJson),
-                )
-            } catch (e: Exception) {
-                Result.failure(
-                    AuthException(e.message ?: "Invalid subscription-status response."),
-                )
-            }
+            result
+                .onSuccess { data ->
+                    SubscriptionPaymentDebug.log(
+                        "subscription-status SUCCESS isPremium=${data.isPremium} status=${data.status}",
+                    )
+                }
+                .onFailure { error ->
+                    SubscriptionPaymentDebug.log(
+                        "subscription-status FAIL message=${error.message}",
+                    )
+                }
+            result
+        } catch (e: CancellationException) {
+            SubscriptionPaymentDebug.log("subscription-status FAIL cancelled=${e.message}")
+            throw e
+        } finally {
+            SubscriptionPaymentDebug.log("subscription-status END")
         }
     }
 
@@ -99,6 +121,8 @@ class SubscriptionRepository(
             val responseBody = response.bodyAsText()
             val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), responseBody)
             mapSuccess(envelope)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: RestException) {
             Result.failure(parseRestException(e))
         } catch (_: HttpRequestException) {

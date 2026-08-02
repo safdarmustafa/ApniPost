@@ -1,16 +1,24 @@
 /**
  * create-subscription
  *
- * Creates a Cashfree subscription for an existing user and stores a pending
- * row in public.subscriptions. Returns session fields for the Android SDK.
+ * Creates a Cashfree subscription for an existing user and stores/updates a
+ * pending row in public.subscriptions. Returns session fields for the Android SDK.
  *
- * Does NOT activate premium, handle webhooks, cancel, or update subscriptions.
+ * Pending recovery: best-effort cancel of the previous Cashfree subscription,
+ * then creates a NEW Cashfree subscription and updates that same DB row
+ * (no duplicate rows).
+ *
+ * Does NOT activate premium or handle webhooks.
+ * Active subscriptions still return alreadyExists (no new Cashfree create).
  */
 
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-import { cashfreeFetch } from "../_shared/cashfree.ts";
+import {
+  cancelCashfreeSubscription,
+  cashfreeFetch,
+} from "../_shared/cashfree.ts";
 import { handleCorsPreflight } from "../_shared/cors.ts";
 import { requireEnv } from "../_shared/env.ts";
 import { ERROR_CODES } from "../_shared/errors.ts";
@@ -85,6 +93,10 @@ function calculateSubscriptionFirstChargeTime(): string {
   return `${y}-${m}-${d}T${h}:${mi}:${s}+05:30`;
 }
 
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
 /** Reads CASHFREE_AUTHORIZATION_AMOUNT; rejects missing/non-numeric/negative values. */
 function requireAuthorizationAmount(): number {
   const authorizationAmount = Number(
@@ -105,6 +117,13 @@ interface CashfreeSubscriptionResponse {
   subscription_status?: string;
 }
 
+interface CreatedCashfreeSubscription {
+  subscriptionId: string;
+  sessionId: string;
+  firstChargeTime: string;
+  cfSubscriptionId?: string;
+}
+
 function createServiceClient() {
   return createClient(
     requireEnv("SUPABASE_URL"),
@@ -113,6 +132,73 @@ function createServiceClient() {
       auth: { persistSession: false, autoRefreshToken: false },
     },
   );
+}
+
+async function createCashfreeSubscription(params: {
+  userId: number;
+  userPhone: string;
+  userName: string | null;
+  planId: string;
+  authorizationAmount: number;
+}): Promise<CreatedCashfreeSubscription> {
+  const subscriptionId = `apnipost_${params.userId}_${crypto.randomUUID()}`;
+  const idempotencyKey = crypto.randomUUID();
+  const firstChargeTime = calculateSubscriptionFirstChargeTime();
+
+  const customerDetails: Record<string, string> = {
+    customer_phone: params.userPhone,
+    customer_email: `${params.userPhone}@apnipost.app`,
+  };
+  if (params.userName && params.userName.trim().length > 0) {
+    customerDetails.customer_name = params.userName.trim();
+  }
+
+  console.info("create-subscription calling Cashfree", {
+    userId: params.userId,
+    subscriptionId,
+  });
+
+  const cashfreeResponse = await cashfreeFetch<CashfreeSubscriptionResponse>(
+    "/subscriptions",
+    "POST",
+    {
+      subscription_id: subscriptionId,
+      customer_details: customerDetails,
+      plan_details: {
+        plan_id: params.planId,
+      },
+      authorization_details: {
+        authorization_amount: params.authorizationAmount,
+        authorization_amount_refund: false,
+      },
+      subscription_first_charge_time: firstChargeTime,
+    },
+    {
+      "x-request-id": idempotencyKey,
+      "x-idempotency-key": idempotencyKey,
+    },
+  );
+
+  const returnedSubscriptionId =
+    cashfreeResponse.subscription_id ?? subscriptionId;
+  const sessionId = cashfreeResponse.subscription_session_id;
+
+  if (!sessionId) {
+    console.error("create-subscription missing subscription_session_id", {
+      userId: params.userId,
+      subscriptionId: returnedSubscriptionId,
+      cfSubscriptionId: cashfreeResponse.cf_subscription_id,
+      subscriptionStatus: cashfreeResponse.subscription_status,
+    });
+    throw new Error("Cashfree response missing subscription_session_id");
+  }
+
+  return {
+    subscriptionId: returnedSubscriptionId,
+    sessionId,
+    firstChargeTime,
+    cfSubscriptionId: cashfreeResponse.cf_subscription_id,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -165,6 +251,7 @@ Deno.serve(async (req) => {
     // After lookup, user.id is the canonical application identity.
     const userId = user.id as number;
     const userPhone = user.phone as string;
+    const userName = typeof user.name === "string" ? user.name : null;
 
     const { data: existing, error: existingError } = await supabase
       .from("subscriptions")
@@ -183,76 +270,135 @@ Deno.serve(async (req) => {
       return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
-    if (existing) {
-      console.info("create-subscription blocked: existing subscription", {
+    // Active: do not create another Cashfree subscription.
+    if (existing && existing.status === "active") {
+      console.info("create-subscription blocked: existing active subscription", {
         userId,
         status: existing.status,
       });
-      return successResponse("An active or pending subscription already exists.", {
+      return successResponse("An active subscription already exists.", {
         alreadyExists: true,
         status: existing.status,
         subscription_id: existing.cashfree_subscription_id,
       });
     }
 
-    const subscriptionId = `apnipost_${userId}_${crypto.randomUUID()}`;
-    const idempotencyKey = crypto.randomUUID();
+    // Pending recovery: best-effort cancel of the OLD Cashfree subscription first.
+    if (existing && existing.status === "pending") {
+      const previousCashfreeSubscriptionId =
+        typeof existing.cashfree_subscription_id === "string"
+          ? existing.cashfree_subscription_id.trim()
+          : "";
 
-    // Cashfree requires customer_email; users table has no verified email.
-    const customerDetails: Record<string, string> = {
-      customer_phone: userPhone,
-      customer_email: `${userPhone}@apnipost.app`,
-    };
-    if (typeof user.name === "string" && user.name.trim().length > 0) {
-      customerDetails.customer_name = user.name.trim();
+      if (!previousCashfreeSubscriptionId) {
+        console.info("create-subscription pending cleanup skipped", {
+          userId,
+          subscriptionRowId: existing.id,
+          reason: "missing cashfree_subscription_id",
+        });
+      } else {
+        console.info("create-subscription pending cleanup attempted", {
+          userId,
+          subscriptionRowId: existing.id,
+          previousCashfreeSubscriptionId,
+        });
+
+        const cleanup = await cancelCashfreeSubscription(
+          previousCashfreeSubscriptionId,
+        );
+
+        if (cleanup.skipped) {
+          console.info("create-subscription pending cleanup skipped", {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId,
+            detail: cleanup.detail,
+          });
+        } else if (cleanup.success) {
+          console.info("create-subscription pending cleanup success", {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId,
+          });
+        } else {
+          // Best effort — never block checkout recovery on cleanup failure.
+          console.warn("create-subscription pending cleanup failed", {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId,
+            detail: cleanup.detail,
+          });
+        }
+      }
     }
 
-    console.info("create-subscription calling Cashfree", {
-      userId,
-      subscriptionId,
-    });
-
-    const cashfreeResponse = await cashfreeFetch<CashfreeSubscriptionResponse>(
-      "/subscriptions",
-      "POST",
-      {
-        subscription_id: subscriptionId,
-        customer_details: customerDetails,
-        plan_details: {
-          plan_id: planId,
-        },
-        authorization_details: {
-          authorization_amount: authorizationAmount,
-          authorization_amount_refund: false,
-        },
-        subscription_first_charge_time: calculateSubscriptionFirstChargeTime(),
-      },
-      {
-        "x-request-id": idempotencyKey,
-        "x-idempotency-key": idempotencyKey,
-      },
-    );
-
-    const returnedSubscriptionId =
-      cashfreeResponse.subscription_id ?? subscriptionId;
-    const sessionId = cashfreeResponse.subscription_session_id;
-
-    if (!sessionId) {
-      console.error("create-subscription missing subscription_session_id", {
+    let created: CreatedCashfreeSubscription;
+    try {
+      created = await createCashfreeSubscription({
         userId,
-        subscriptionId: returnedSubscriptionId,
-        cfSubscriptionId: cashfreeResponse.cf_subscription_id,
-        subscriptionStatus: cashfreeResponse.subscription_status,
+        userPhone,
+        userName,
+        planId,
+        authorizationAmount,
+      });
+    } catch (cashfreeError) {
+      const detail = cashfreeError instanceof Error
+        ? cashfreeError.message
+        : String(cashfreeError);
+      console.error("create-subscription Cashfree create failed", {
+        userId,
+        detail,
       });
       return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
+    // Pending recovery: update the SAME row with the new Cashfree subscription.
+    if (existing && existing.status === "pending") {
+      const { error: updateError } = await supabase
+        .from("subscriptions")
+        .update({
+          cashfree_subscription_id: created.subscriptionId,
+          status: "pending",
+          updated_at: nowIso(),
+          next_billing_date: created.firstChargeTime,
+        })
+        .eq("id", existing.id);
+
+      if (updateError) {
+        console.error(
+          "create-subscription pending row update failed after Cashfree create",
+          {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId: existing.cashfree_subscription_id,
+            cashfreeSubscriptionId: created.subscriptionId,
+            cfSubscriptionId: created.cfSubscriptionId,
+            message: updateError.message,
+          },
+        );
+        return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
+      }
+
+      console.info("create-subscription pending recovered", {
+        userId,
+        subscriptionRowId: existing.id,
+        previousCashfreeSubscriptionId: existing.cashfree_subscription_id,
+        subscriptionId: created.subscriptionId,
+      });
+
+      return successResponse("Subscription checkout session refreshed.", {
+        subscription_id: created.subscriptionId,
+        subscription_session_id: created.sessionId,
+      });
+    }
+
+    // Fresh user: insert a new pending row.
     const { error: insertError } = await supabase.from("subscriptions").insert({
       user_id: userId,
       phone: userPhone,
       plan_type: LOCAL_PLAN_TYPE,
       status: "pending",
-      cashfree_subscription_id: returnedSubscriptionId,
+      cashfree_subscription_id: created.subscriptionId,
     });
 
     if (insertError) {
@@ -261,8 +407,8 @@ Deno.serve(async (req) => {
         "create-subscription insert failed after Cashfree create",
         {
           userId,
-          cashfreeSubscriptionId: returnedSubscriptionId,
-          cfSubscriptionId: cashfreeResponse.cf_subscription_id,
+          cashfreeSubscriptionId: created.subscriptionId,
+          cfSubscriptionId: created.cfSubscriptionId,
           message: insertError.message,
         },
       );
@@ -271,12 +417,12 @@ Deno.serve(async (req) => {
 
     console.info("create-subscription created", {
       userId,
-      subscriptionId: returnedSubscriptionId,
+      subscriptionId: created.subscriptionId,
     });
 
     return successResponse("Subscription created successfully.", {
-      subscription_id: returnedSubscriptionId,
-      subscription_session_id: sessionId,
+      subscription_id: created.subscriptionId,
+      subscription_session_id: created.sessionId,
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
