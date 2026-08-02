@@ -1,6 +1,7 @@
 package com.apnipost.app.features.profile.presentation
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -38,21 +39,29 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +90,9 @@ fun ProfileScreen(
     phone: String,
     profilePhotoUri: Uri? = null,
     membershipUiState: MembershipUiState = MembershipUiState.Loading,
+    isCancellingAutoRenewal: Boolean = false,
+    cancelToastMessage: String? = null,
+    cancelToastNonce: Long = 0L,
     modifier: Modifier = Modifier,
     onEditProfileClick: () -> Unit = {},
     onGoPremiumClick: () -> Unit = {},
@@ -95,6 +107,17 @@ fun ProfileScreen(
     onDeleteAccountClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
+    // Ignore toasts already present when Profile opens (shared SubscriptionViewModel).
+    val initialCancelToastNonce = remember { cancelToastNonce }
+
+    LaunchedEffect(cancelToastNonce) {
+        if (cancelToastNonce == 0L || cancelToastNonce == initialCancelToastNonce) {
+            return@LaunchedEffect
+        }
+        val message = cancelToastMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
 
     Column(
         modifier = modifier
@@ -124,6 +147,7 @@ fun ProfileScreen(
 
         ProfileMembershipSection(
             state = membershipUiState,
+            isCancellingAutoRenewal = isCancellingAutoRenewal,
             onGoPremiumClick = onGoPremiumClick,
             onCancelAutoRenewalClick = onCancelAutoRenewalClick,
         )
@@ -171,9 +195,23 @@ private fun ProfileHeaderSection(
 @Composable
 private fun ProfileMembershipSection(
     state: MembershipUiState,
+    isCancellingAutoRenewal: Boolean,
     onGoPremiumClick: () -> Unit,
     onCancelAutoRenewalClick: () -> Unit,
 ) {
+    var showCancelDialog by remember { mutableStateOf(false) }
+    var cancelRequestStarted by remember { mutableStateOf(false) }
+
+    // Close dialog after cancel-subscription finishes (success or failure).
+    LaunchedEffect(isCancellingAutoRenewal) {
+        if (isCancellingAutoRenewal) {
+            cancelRequestStarted = true
+        } else if (cancelRequestStarted) {
+            showCancelDialog = false
+            cancelRequestStarted = false
+        }
+    }
+
     when (state) {
         MembershipUiState.Loading -> {
             MembershipSkeleton()
@@ -187,7 +225,11 @@ private fun ProfileMembershipSection(
                 autopayEnabled = state.autopayEnabled,
             )
             Spacer(modifier = Modifier.height(12.dp))
-            CancelAutoRenewalSection(onClick = onCancelAutoRenewalClick)
+            CancelAutoRenewalSection(
+                enabled = !isCancellingAutoRenewal,
+                isLoading = isCancellingAutoRenewal,
+                onClick = { showCancelDialog = true },
+            )
         }
         MembershipUiState.NonPremium -> {
             PremiumBannerCard(
@@ -196,6 +238,64 @@ private fun ProfileMembershipSection(
             )
         }
     }
+
+    if (showCancelDialog) {
+        CancelAutoRenewalConfirmDialog(
+            isLoading = isCancellingAutoRenewal,
+            onKeepSubscription = {
+                if (!isCancellingAutoRenewal) {
+                    showCancelDialog = false
+                }
+            },
+            onCancelRenewal = onCancelAutoRenewalClick,
+            onDismissRequest = {
+                if (!isCancellingAutoRenewal) {
+                    showCancelDialog = false
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CancelAutoRenewalConfirmDialog(
+    isLoading: Boolean,
+    onKeepSubscription: () -> Unit,
+    onCancelRenewal: () -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = {
+            Text(text = stringResource(R.string.profile_cancel_auto_renewal_dialog_title))
+        },
+        text = {
+            Text(text = stringResource(R.string.profile_cancel_auto_renewal_dialog_message))
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onCancelRenewal,
+                enabled = !isLoading,
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text(text = stringResource(R.string.profile_cancel_auto_renewal_confirm))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onKeepSubscription,
+                enabled = !isLoading,
+            ) {
+                Text(text = stringResource(R.string.profile_cancel_auto_renewal_keep))
+            }
+        },
+    )
 }
 
 @Composable
@@ -570,6 +670,8 @@ private fun MembershipDetailRow(
 @Composable
 private fun CancelAutoRenewalSection(
     onClick: () -> Unit,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -582,7 +684,8 @@ private fun CancelAutoRenewalSection(
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(ProfileCardRadius),
                 )
-                .clickable(onClick = onClick),
+                .alpha(if (enabled) 1f else 0.55f)
+                .clickable(enabled = enabled, onClick = onClick),
             shape = RoundedCornerShape(ProfileCardRadius),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 0.dp,
@@ -593,13 +696,21 @@ private fun CancelAutoRenewalSection(
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = stringResource(R.string.profile_cancel_auto_renewal),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.profile_cancel_auto_renewal),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))

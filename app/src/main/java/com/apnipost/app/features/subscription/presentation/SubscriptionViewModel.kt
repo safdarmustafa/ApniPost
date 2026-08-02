@@ -24,6 +24,8 @@ data class SubscriptionUiState(
     val isVerifying: Boolean = false,
     /** True after checkout session is ready until Verify or Failure callback (or launch fail). */
     val isCheckoutInProgress: Boolean = false,
+    /** In-flight cancel-subscription (Cancel Auto Renewal). */
+    val isCancellingAutoRenewal: Boolean = false,
     /** Cashfree cancel / checkout failure — Retry Payment / Not Now modal. */
     val showPaymentCancelled: Boolean = false,
     val errorMessage: String? = null,
@@ -167,6 +169,56 @@ class SubscriptionViewModel(
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Cancel Auto Renewal via cancel-subscription Edge Function.
+     * Does NOT mutate Premium / subscription state locally — refreshStatus is source of truth.
+     */
+    fun onCancelAutoRenewal() {
+        if (phone.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = MSG_PHONE_MISSING)
+            }
+            return
+        }
+        if (_uiState.value.isCancellingAutoRenewal) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCancellingAutoRenewal = true,
+                    errorMessage = null,
+                    infoMessage = null,
+                )
+            }
+            try {
+                repository.cancelSubscription(phone)
+                    .onSuccess {
+                        _uiState.update {
+                            it.copy(
+                                infoMessage = MSG_CANCEL_SUBMITTED,
+                                toastMessage = MSG_CANCEL_SUBMITTED,
+                                toastNonce = it.toastNonce + 1,
+                            )
+                        }
+                        // Backend + webhook remain source of truth.
+                        refreshStatus()
+                    }
+                    .onFailure { error ->
+                        val message = hinglishFromThrowable(error, MSG_CANCEL_FAIL)
+                        _uiState.update {
+                            it.copy(
+                                errorMessage = message,
+                                toastMessage = message,
+                                toastNonce = it.toastNonce + 1,
+                            )
+                        }
+                    }
+            } finally {
+                _uiState.update { it.copy(isCancellingAutoRenewal = false) }
+            }
         }
     }
 
@@ -714,6 +766,8 @@ class SubscriptionViewModel(
         private const val MSG_STATUS_LOAD_FAIL = "Status load nahi ho saka. Phir try karein."
         private const val MSG_PAYMENT_CANCELLED = "Payment cancel ho gaya."
         private const val MSG_PAYMENT_FAILED = "Payment complete nahi ho paya. Dobara try karein."
+        private const val MSG_CANCEL_SUBMITTED = "Cancellation request submitted."
+        private const val MSG_CANCEL_FAIL = "Auto renewal cancel nahi ho saki. Phir try karein."
 
         private fun toastForCheckoutFailure(message: String): String {
             val lower = message.lowercase()

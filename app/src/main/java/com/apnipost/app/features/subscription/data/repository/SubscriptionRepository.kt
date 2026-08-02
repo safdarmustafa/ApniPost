@@ -4,6 +4,8 @@ import com.apnipost.app.core.network.SupabaseProvider
 import com.apnipost.app.features.auth.data.remote.AuthApiEnvelope
 import com.apnipost.app.features.auth.data.repository.AuthException
 import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
+import com.apnipost.app.features.subscription.data.remote.CancelSubscriptionData
+import com.apnipost.app.features.subscription.data.remote.CancelSubscriptionRequest
 import com.apnipost.app.features.subscription.data.remote.CreateSubscriptionData
 import com.apnipost.app.features.subscription.data.remote.CreateSubscriptionRequest
 import com.apnipost.app.features.subscription.data.remote.SubscriptionStatusData
@@ -54,6 +56,35 @@ class SubscriptionRepository(
             } catch (e: Exception) {
                 Result.failure(
                     AuthException(e.message ?: "Invalid create-subscription response."),
+                )
+            }
+        }
+    }
+
+    suspend fun cancelSubscription(phone: String): Result<CancelSubscriptionData> {
+        return invokeFunction(
+            functionName = FUNCTION_CANCEL_SUBSCRIPTION,
+            body = json.encodeToString(
+                CancelSubscriptionRequest.serializer(),
+                CancelSubscriptionRequest(phone = phone),
+            ),
+        ) { envelope ->
+            if (!envelope.success) {
+                return@invokeFunction Result.failure(
+                    AuthException(envelope.userMessage(), envelope.error?.code),
+                )
+            }
+            val dataJson = envelope.data
+            if (dataJson == null) {
+                return@invokeFunction Result.success(CancelSubscriptionData())
+            }
+            try {
+                Result.success(
+                    json.decodeFromJsonElement(CancelSubscriptionData.serializer(), dataJson),
+                )
+            } catch (e: Exception) {
+                Result.failure(
+                    AuthException(e.message ?: "Invalid cancel-subscription response."),
                 )
             }
         }
@@ -152,6 +183,7 @@ class SubscriptionRepository(
     companion object {
         private const val FUNCTION_CREATE_SUBSCRIPTION = "create-subscription"
         private const val FUNCTION_SUBSCRIPTION_STATUS = "subscription-status"
+        private const val FUNCTION_CANCEL_SUBSCRIPTION = "cancel-subscription"
         private const val NETWORK_ERROR_MESSAGE = "Network error. Please check your connection."
     }
 }

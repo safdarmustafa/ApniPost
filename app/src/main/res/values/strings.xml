@@ -78,6 +78,11 @@
     <string name="profile_membership_value_placeholder">—</string>
     <string name="profile_cancel_auto_renewal">Auto Renewal बंद करें</string>
     <string name="profile_cancel_auto_renewal_helper">Cancel करने के बाद भी आपका Premium वर्तमान वैधता समाप्त होने तक चालू रहेगा।</string>
+    <string name="profile_cancel_auto_renewal_dialog_title">Cancel Auto Renewal?</string>
+    <string name="profile_cancel_auto_renewal_dialog_message">Your Premium will remain active until the current billing period ends.\nAfter that, your subscription will not renew automatically.</string>
+    <string name="profile_cancel_auto_renewal_keep">Keep Subscription</string>
+    <string name="profile_cancel_auto_renewal_confirm">Cancel Renewal</string>
+    <string name="profile_cancel_auto_renewal_submitted">Cancellation request submitted.</string>
     <string name="subscription_toolbar">प्रीमियम</string>
     <string name="subscription_back">वापस</string>
     <string name="subscription_title">अपनीPost प्रीमियम</string>

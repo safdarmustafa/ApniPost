@@ -7,6 +7,11 @@
  * Does NOT create or update subscriptions.
  * Does NOT call Cashfree.
  * Does NOT activate premium.
+ *
+ * Premium eligibility (read-time only):
+ *   - active → Premium
+ *   - cancelled AND now < end_date → Premium
+ *   - otherwise → not Premium
  */
 
 import "@supabase/functions-js/edge-runtime.d.ts";
@@ -30,6 +35,30 @@ function createServiceClient() {
       auth: { persistSession: false, autoRefreshToken: false },
     },
   );
+}
+
+/**
+ * True when [isoOrDate] parses to a time strictly after now.
+ * Invalid / blank values are treated as already elapsed (not Premium).
+ */
+function isBeforeEndDate(isoOrDate: string | null | undefined): boolean {
+  if (typeof isoOrDate !== "string") return false;
+  const trimmed = isoOrDate.trim();
+  if (!trimmed) return false;
+  const endMs = Date.parse(trimmed);
+  if (Number.isNaN(endMs)) return false;
+  return Date.now() < endMs;
+}
+
+/** Read-time Premium gate — end_date is the only paid-through source. */
+function computeIsPremium(status: string, endDate: unknown): boolean {
+  if (status === "active") return true;
+  if (status === "cancelled") {
+    return isBeforeEndDate(
+      typeof endDate === "string" ? endDate : null,
+    );
+  }
+  return false;
 }
 
 Deno.serve(async (req) => {
@@ -108,12 +137,13 @@ Deno.serve(async (req) => {
     }
 
     const status = subscription.status as string;
-    const isPremium = status === "active";
+    const isPremium = computeIsPremium(status, subscription.end_date);
 
     console.info("subscription-status retrieved", {
       userId,
       status,
       isPremium,
+      endDate: subscription.end_date,
     });
 
     return successResponse("Subscription status retrieved.", {

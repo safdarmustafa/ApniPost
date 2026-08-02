@@ -290,16 +290,23 @@ fun AppNavHost() {
                 mutableStateOf<MembershipUiState>(MembershipUiState.Loading)
             }
 
+            val subscriptionViewModel: SubscriptionViewModel = viewModel(
+                key = "subscription-${session?.id ?: "loading"}",
+                factory = SubscriptionViewModel.Factory(
+                    phone = session?.phone.orEmpty(),
+                    sessionManager = sessionManager,
+                ),
+            )
+            val subscriptionUiState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
+
             val onEditProfileClick = remember(navController) {
                 { navController.navigate(Screen.EditProfile.route) }
             }
             val onGoPremiumClick = remember(navController) {
                 { navController.navigate(Screen.Subscription.route) }
             }
-            val onCancelAutoRenewalClick = remember {
-                {
-                    // UI placeholder — cancellation not implemented yet.
-                }
+            val onCancelAutoRenewalClick = remember(subscriptionViewModel) {
+                { subscriptionViewModel.onCancelAutoRenewal() }
             }
             val onAboutAppClick = remember(navController) {
                 { navController.navigate(Screen.About.route) }
@@ -358,11 +365,37 @@ fun AppNavHost() {
                 }
             }
 
+            // After Cancel Auto Renewal finishes, refresh membership from subscription-status.
+            var wasCancellingAutoRenewal by remember { mutableStateOf(false) }
+            LaunchedEffect(subscriptionUiState.isCancellingAutoRenewal) {
+                if (subscriptionUiState.isCancellingAutoRenewal) {
+                    wasCancellingAutoRenewal = true
+                } else if (wasCancellingAutoRenewal) {
+                    wasCancellingAutoRenewal = false
+                    PremiumAccessResolver.refreshFromBackend(sessionManager)
+                        .onSuccess { data ->
+                            membershipUiState = if (data.isPremium) {
+                                MembershipUiState.Premium(
+                                    endDate = data.end_date,
+                                    nextBillingDate = data.next_billing_date,
+                                    autopayEnabled = data.autopay_enabled,
+                                    planType = data.plan_type,
+                                )
+                            } else {
+                                MembershipUiState.NonPremium
+                            }
+                        }
+                }
+            }
+
             ProfileScreen(
                 name = session?.name.orEmpty(),
                 phone = session?.phone.orEmpty(),
                 profilePhotoUri = sessionPhotoUri,
                 membershipUiState = membershipUiState,
+                isCancellingAutoRenewal = subscriptionUiState.isCancellingAutoRenewal,
+                cancelToastMessage = subscriptionUiState.toastMessage,
+                cancelToastNonce = subscriptionUiState.toastNonce,
                 onEditProfileClick = onEditProfileClick,
                 onGoPremiumClick = onGoPremiumClick,
                 onCancelAutoRenewalClick = onCancelAutoRenewalClick,

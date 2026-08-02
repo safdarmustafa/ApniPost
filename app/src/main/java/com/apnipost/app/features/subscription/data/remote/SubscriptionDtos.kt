@@ -30,3 +30,14 @@ data class SubscriptionStatusData(
     val next_billing_date: String? = null,
     val autopay_enabled: Boolean = false,
 )
+
+@Serializable
+data class CancelSubscriptionRequest(
+    val phone: String,
+)
+
+@Serializable
+data class CancelSubscriptionData(
+    val alreadyCancelled: Boolean = false,
+    val alreadyCancelling: Boolean = false,
+)

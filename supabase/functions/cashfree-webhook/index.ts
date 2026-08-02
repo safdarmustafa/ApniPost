@@ -136,6 +136,23 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/**
+ * Backend-owned paid-through date from webhook processing time + plan duration.
+ * trial → +3 days; monthly → +30 days. Unknown plan types return null.
+ */
+function computeEndDateFromPlanType(
+  planType: unknown,
+  from: Date = new Date(),
+): string | null {
+  if (typeof planType !== "string") return null;
+  const normalized = planType.trim().toLowerCase();
+  let days: number | null = null;
+  if (normalized === "trial") days = 3;
+  else if (normalized === "monthly") days = 30;
+  if (days === null) return null;
+  return new Date(from.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -232,7 +249,7 @@ Deno.serve(async (req) => {
 
     const { data: subscription, error: lookupError } = await supabase
       .from("subscriptions")
-      .select("id, status, cashfree_subscription_id")
+      .select("id, status, cashfree_subscription_id, plan_type")
       .eq("cashfree_subscription_id", merchantSubscriptionId)
       .maybeSingle();
 
@@ -259,10 +276,11 @@ Deno.serve(async (req) => {
     let updates: Record<string, unknown> | null = null;
 
     if (eventType === "SUBSCRIPTION_PAYMENT_SUCCESS") {
+      const processedAt = new Date();
       updates = {
         status: "active" satisfies LocalSubscriptionStatus,
         autopay_enabled: true,
-        updated_at: nowIso(),
+        updated_at: processedAt.toISOString(),
       };
       const paymentId = extractPaymentId(data);
       if (paymentId) {
@@ -271,6 +289,19 @@ Deno.serve(async (req) => {
       const nextBilling = extractNextBillingDate(data);
       if (nextBilling) {
         updates.next_billing_date = nextBilling;
+      }
+      // Backend owns paid-through: renew end_date on every successful payment.
+      const endDate = computeEndDateFromPlanType(
+        subscription.plan_type,
+        processedAt,
+      );
+      if (endDate) {
+        updates.end_date = endDate;
+      } else {
+        console.warn("cashfree-webhook end_date skipped: unknown plan_type", {
+          subscriptionRowId,
+          planType: subscription.plan_type,
+        });
       }
     } else if (eventType === "SUBSCRIPTION_STATUS_CHANGED") {
       const cashfreeStatus = extractCashfreeSubscriptionStatus(data);
