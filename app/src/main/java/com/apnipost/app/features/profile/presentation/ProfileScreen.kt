@@ -217,14 +217,23 @@ private fun ProfileMembershipSection(
             MembershipSkeleton()
         }
         is MembershipUiState.Premium -> {
-            PremiumMembershipBadge(endDate = state.endDate)
+            // Active renewing vs cancelled-but-still-Premium (inferred from existing autopay flag).
+            val isAutoRenewing = state.autopayEnabled
+            PremiumMembershipBadge(
+                endDate = state.endDate,
+                isAutoRenewing = isAutoRenewing,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            MembershipStatusMessage(isAutoRenewing = isAutoRenewing)
             Spacer(modifier = Modifier.height(12.dp))
             MembershipDetailsCard(
                 planType = state.planType,
+                endDate = state.endDate,
                 nextBillingDate = state.nextBillingDate,
                 autopayEnabled = state.autopayEnabled,
+                isAutoRenewing = isAutoRenewing,
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             CancelAutoRenewalSection(
                 enabled = !isCancellingAutoRenewal,
                 isLoading = isCancellingAutoRenewal,
@@ -475,13 +484,12 @@ private fun PremiumBannerCard(
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isPremium) {
                         stringResource(R.string.subscription_already_premium)
                     } else {
-                        stringResource(R.string.subscription_price) +
-                            " " +
-                            stringResource(R.string.subscription_price_period)
+                        stringResource(R.string.profile_membership_message_expired_body)
                     },
                     color = Color.White.copy(alpha = 0.88f),
                     style = MaterialTheme.typography.bodySmall,
@@ -501,10 +509,16 @@ private fun PremiumBannerCard(
 @Composable
 private fun PremiumMembershipBadge(
     endDate: String?,
+    isAutoRenewing: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val validTill = formatMembershipDate(endDate)
         ?: stringResource(R.string.profile_membership_value_placeholder)
+    val statusChip = if (isAutoRenewing) {
+        stringResource(R.string.profile_premium_active_chip)
+    } else {
+        stringResource(R.string.profile_premium_cancelled_chip)
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -522,7 +536,7 @@ private fun PremiumMembershipBadge(
                         ),
                     ),
                 )
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 22.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -553,7 +567,7 @@ private fun PremiumMembershipBadge(
                         color = Color.White.copy(alpha = 0.18f),
                     ) {
                         Text(
-                            text = stringResource(R.string.profile_premium_active_chip),
+                            text = statusChip,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.labelMedium,
@@ -562,18 +576,65 @@ private fun PremiumMembershipBadge(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = stringResource(R.string.profile_premium_valid_till),
                 color = Color.White.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.labelMedium,
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = validTill,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MembershipStatusMessage(
+    isAutoRenewing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val title = if (isAutoRenewing) {
+        stringResource(R.string.profile_membership_message_active_title)
+    } else {
+        stringResource(R.string.profile_membership_message_cancelled_title)
+    }
+    val body = if (isAutoRenewing) {
+        stringResource(R.string.profile_membership_message_active_body)
+    } else {
+        stringResource(R.string.profile_membership_message_cancelled_body)
+    }
+    val accent = if (isAutoRenewing) {
+        Color(0xFF1F9D63)
+    } else {
+        MaterialTheme.colorScheme.error
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ProfileCardRadius),
+        color = accent.copy(alpha = 0.08f),
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
             )
         }
     }
@@ -582,16 +643,24 @@ private fun PremiumMembershipBadge(
 @Composable
 private fun MembershipDetailsCard(
     planType: String?,
+    endDate: String?,
     nextBillingDate: String?,
     autopayEnabled: Boolean,
+    isAutoRenewing: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val planLabel = when (planType?.lowercase()) {
-        "monthly", "trial" -> stringResource(R.string.profile_membership_plan_monthly)
+        "trial" -> stringResource(R.string.profile_membership_plan_trial)
         else -> stringResource(R.string.profile_membership_plan_monthly)
     }
-    val nextBilling = formatMembershipDate(nextBillingDate)
+    val statusLabel = if (isAutoRenewing) {
+        stringResource(R.string.profile_membership_status_active)
+    } else {
+        stringResource(R.string.profile_membership_status_cancelled)
+    }
+    val validUntil = formatMembershipDate(endDate)
         ?: stringResource(R.string.profile_membership_value_placeholder)
+    val nextBilling = formatMembershipDate(nextBillingDate)
     val autopayLabel = if (autopayEnabled) {
         stringResource(R.string.profile_membership_on)
     } else {
@@ -608,7 +677,7 @@ private fun MembershipDetailsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 18.dp),
         ) {
             Text(
                 text = stringResource(R.string.profile_membership_details_title),
@@ -616,25 +685,37 @@ private fun MembershipDetailsCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             MembershipDetailRow(
                 label = stringResource(R.string.profile_membership_plan),
                 value = planLabel,
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             MembershipDetailRow(
-                label = stringResource(R.string.profile_membership_price),
-                value = stringResource(R.string.profile_membership_price_value),
+                label = stringResource(R.string.profile_membership_status),
+                value = statusLabel,
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            MembershipDetailRow(
-                label = stringResource(R.string.profile_membership_next_billing),
-                value = nextBilling,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             MembershipDetailRow(
                 label = stringResource(R.string.profile_membership_auto_renewal),
                 value = autopayLabel,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            MembershipDetailRow(
+                label = stringResource(R.string.profile_premium_valid_till),
+                value = validUntil,
+            )
+            if (nextBilling != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                MembershipDetailRow(
+                    label = stringResource(R.string.profile_membership_next_billing),
+                    value = nextBilling,
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            MembershipDetailRow(
+                label = stringResource(R.string.profile_membership_price),
+                value = stringResource(R.string.profile_membership_price_value),
             )
         }
     }
@@ -649,12 +730,13 @@ private fun MembershipDetailRow(
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
         Text(
             text = value,
@@ -662,7 +744,9 @@ private fun MembershipDetailRow(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
-            modifier = Modifier.padding(start = 16.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 16.dp),
         )
     }
 }
