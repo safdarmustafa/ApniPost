@@ -1,0 +1,385 @@
+/**
+ * cashfree-webhook
+ *
+ * Single source of truth for subscription lifecycle updates from Cashfree.
+ * Updates existing public.subscriptions rows only.
+ *
+ * Does NOT create subscriptions or users.
+ * Does NOT activate premium from the client.
+ */
+
+import "@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+import { handleCorsPreflight } from "../_shared/cors.ts";
+import { requireEnv } from "../_shared/env.ts";
+import { ERROR_CODES } from "../_shared/errors.ts";
+import { errorResponse, successResponse } from "../_shared/response.ts";
+
+type LocalSubscriptionStatus = "pending" | "active" | "cancelled" | "expired";
+
+interface WebhookEnvelope {
+  type?: unknown;
+  event_time?: unknown;
+  data?: unknown;
+}
+
+function createServiceClient() {
+  return createClient(
+    requireEnv("SUPABASE_URL"),
+    requireEnv("SUPABASE_SERVICE_ROLE_KEY"),
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+    },
+  );
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function asString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Maps Cashfree subscription_status values onto local subscription_status. */
+function mapCashfreeStatus(status: string): LocalSubscriptionStatus | null {
+  switch (status.trim().toUpperCase()) {
+    case "ACTIVE":
+      return "active";
+    case "CANCELLED":
+    case "CUSTOMER_CANCELLED":
+      return "cancelled";
+    case "EXPIRED":
+    case "CARD_EXPIRED":
+    case "LINK_EXPIRED":
+    case "COMPLETED":
+      return "expired";
+    case "INITIALIZED":
+    case "BANK_APPROVAL_PENDING":
+      return "pending";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Merchant subscription_id is stored in subscriptions.cashfree_subscription_id
+ * by create-subscription. Prefer that field from nested or flat webhook data.
+ */
+function extractMerchantSubscriptionId(
+  data: Record<string, unknown>,
+): string | null {
+  const direct = asString(data.subscription_id);
+  if (direct) return direct;
+
+  const details = asRecord(data.subscription_details);
+  if (details) {
+    const nested = asString(details.subscription_id);
+    if (nested) return nested;
+  }
+
+  return null;
+}
+
+function extractCashfreeSubscriptionStatus(
+  data: Record<string, unknown>,
+): string | null {
+  const details = asRecord(data.subscription_details);
+  if (details) {
+    const nested = asString(details.subscription_status);
+    if (nested) return nested;
+  }
+  return asString(data.subscription_status);
+}
+
+function extractNextBillingDate(
+  data: Record<string, unknown>,
+): string | null {
+  const details = asRecord(data.subscription_details);
+  const candidates = [
+    details ? details.next_schedule_date : null,
+    data.next_schedule_date,
+    data.payment_schedule_date,
+  ];
+
+  for (const candidate of candidates) {
+    const value = asString(candidate);
+    if (value) return value;
+  }
+  return null;
+}
+
+function extractPaymentId(data: Record<string, unknown>): string | null {
+  const paymentId = asString(data.payment_id);
+  if (paymentId) return paymentId;
+
+  if (typeof data.cf_payment_id === "string" || typeof data.cf_payment_id === "number") {
+    return String(data.cf_payment_id);
+  }
+
+  const auth = asRecord(data.authorization_details);
+  if (auth) {
+    const authPaymentId = asString(auth.payment_id);
+    if (authPaymentId) return authPaymentId;
+  }
+
+  return null;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/**
+ * Backend-owned paid-through date from webhook processing time + plan duration.
+ * trial → +3 days; monthly → +30 days. Unknown plan types return null.
+ */
+function computeEndDateFromPlanType(
+  planType: unknown,
+  from: Date = new Date(),
+): string | null {
+  if (typeof planType !== "string") return null;
+  const normalized = planType.trim().toLowerCase();
+  let days: number | null = null;
+  if (normalized === "trial") days = 3;
+  else if (normalized === "monthly") days = 30;
+  if (days === null) return null;
+  return new Date(from.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Cashfree Subscriptions webhook signature verification.
+ * signatureData = x-webhook-timestamp + rawBody
+ * HMAC-SHA256 with CASHFREE_CLIENT_SECRET, Base64-encoded.
+ */
+async function verifyCashfreeWebhookSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  timestampHeader: string | null,
+): Promise<boolean> {
+  if (!signatureHeader || !timestampHeader) {
+    return false;
+  }
+
+  const secretKey = requireEnv("CASHFREE_CLIENT_SECRET");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secretKey),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(timestampHeader + rawBody),
+  );
+  const computedSignature = bytesToBase64(new Uint8Array(digest));
+  return computedSignature === signatureHeader;
+}
+
+Deno.serve(async (req) => {
+  const preflight = handleCorsPreflight(req);
+  if (preflight) return preflight;
+
+  if (req.method !== "POST") {
+    return errorResponse(ERROR_CODES.METHOD_NOT_ALLOWED);
+  }
+
+  // Raw body must be used for signature verification before JSON parsing.
+  let rawBody: string;
+  try {
+    rawBody = await req.text();
+  } catch {
+    return errorResponse(ERROR_CODES.BAD_REQUEST, "Invalid request body");
+  }
+
+  const signatureValid = await verifyCashfreeWebhookSignature(
+    rawBody,
+    req.headers.get("x-webhook-signature"),
+    req.headers.get("x-webhook-timestamp"),
+  );
+  if (!signatureValid) {
+    console.error("cashfree-webhook invalid signature");
+    return errorResponse(ERROR_CODES.BAD_REQUEST, "Invalid webhook signature");
+  }
+
+  let envelope: WebhookEnvelope;
+  try {
+    envelope = JSON.parse(rawBody) as WebhookEnvelope;
+  } catch {
+    return errorResponse(ERROR_CODES.BAD_REQUEST, "Invalid JSON body");
+  }
+
+  const eventType = asString(envelope.type);
+  if (!eventType) {
+    return errorResponse(ERROR_CODES.BAD_REQUEST, "Missing webhook type");
+  }
+
+  const data = asRecord(envelope.data);
+  if (!data) {
+    return errorResponse(ERROR_CODES.BAD_REQUEST, "Missing webhook data");
+  }
+
+  const merchantSubscriptionId = extractMerchantSubscriptionId(data);
+  if (!merchantSubscriptionId) {
+    return errorResponse(
+      ERROR_CODES.BAD_REQUEST,
+      "Missing subscription_id",
+    );
+  }
+
+  try {
+    const supabase = createServiceClient();
+
+    const { data: subscription, error: lookupError } = await supabase
+      .from("subscriptions")
+      .select("id, status, cashfree_subscription_id, plan_type")
+      .eq("cashfree_subscription_id", merchantSubscriptionId)
+      .maybeSingle();
+
+    if (lookupError) {
+      console.error("cashfree-webhook subscription lookup failed", {
+        message: lookupError.message,
+      });
+      return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
+    }
+
+    if (!subscription) {
+      console.info("cashfree-webhook subscription not found", {
+        eventType,
+        cashfreeSubscriptionId: merchantSubscriptionId,
+      });
+      // Acknowledge so Cashfree does not retry forever for unknown ids.
+      return successResponse("Webhook acknowledged.", {
+        processed: false,
+        reason: "subscription_not_found",
+      });
+    }
+
+    const subscriptionRowId = subscription.id as number;
+    let updates: Record<string, unknown> | null = null;
+
+    if (eventType === "SUBSCRIPTION_PAYMENT_SUCCESS") {
+      const processedAt = new Date();
+      updates = {
+        status: "active" satisfies LocalSubscriptionStatus,
+        autopay_enabled: true,
+        updated_at: processedAt.toISOString(),
+      };
+      const paymentId = extractPaymentId(data);
+      if (paymentId) {
+        updates.last_payment_id = paymentId;
+      }
+      const nextBilling = extractNextBillingDate(data);
+      if (nextBilling) {
+        updates.next_billing_date = nextBilling;
+      }
+      // Backend owns paid-through: renew end_date on every successful payment.
+      const endDate = computeEndDateFromPlanType(
+        subscription.plan_type,
+        processedAt,
+      );
+      if (endDate) {
+        updates.end_date = endDate;
+      } else {
+        console.warn("cashfree-webhook end_date skipped: unknown plan_type", {
+          subscriptionRowId,
+          planType: subscription.plan_type,
+        });
+      }
+    } else if (eventType === "SUBSCRIPTION_STATUS_CHANGED") {
+      const cashfreeStatus = extractCashfreeSubscriptionStatus(data);
+      if (!cashfreeStatus) {
+        return errorResponse(
+          ERROR_CODES.BAD_REQUEST,
+          "Missing subscription_status",
+        );
+      }
+
+      const localStatus = mapCashfreeStatus(cashfreeStatus);
+      if (!localStatus) {
+        console.info("cashfree-webhook ignoring unmapped status", {
+          eventType,
+          cashfreeStatus,
+          subscriptionRowId,
+        });
+        return successResponse("Webhook acknowledged.", {
+          processed: false,
+          reason: "unmapped_status",
+          cashfreeStatus,
+        });
+      }
+
+      updates = {
+        status: localStatus,
+        updated_at: nowIso(),
+      };
+
+      if (localStatus === "active") {
+        updates.autopay_enabled = true;
+        const nextBilling = extractNextBillingDate(data);
+        if (nextBilling) {
+          updates.next_billing_date = nextBilling;
+        }
+      } else if (localStatus === "cancelled" || localStatus === "expired") {
+        updates.autopay_enabled = false;
+      }
+    } else {
+      console.info("cashfree-webhook ignoring event type", {
+        eventType,
+        subscriptionRowId,
+      });
+      return successResponse("Webhook acknowledged.", {
+        processed: false,
+        reason: "ignored_event_type",
+        eventType,
+      });
+    }
+
+    const { error: updateError } = await supabase
+      .from("subscriptions")
+      .update(updates)
+      .eq("id", subscriptionRowId);
+
+    if (updateError) {
+      console.error("cashfree-webhook update failed", {
+        subscriptionRowId,
+        eventType,
+        message: updateError.message,
+      });
+      return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
+    }
+
+    console.info("cashfree-webhook processed", {
+      subscriptionRowId,
+      eventType,
+      status: updates.status,
+    });
+
+    return successResponse("Webhook processed successfully.", {
+      processed: true,
+      eventType,
+      status: updates.status,
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("cashfree-webhook unexpected error", detail);
+    return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
+  }
+});

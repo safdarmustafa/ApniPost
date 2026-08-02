@@ -1,5 +1,6 @@
 package com.apnipost.app.core.navigation
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -8,11 +9,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,8 +41,13 @@ import com.apnipost.app.features.home.presentation.HomeScreen
 import com.apnipost.app.features.home.presentation.HomeViewModel
 import com.apnipost.app.features.profile.presentation.EditProfileScreen
 import com.apnipost.app.features.profile.presentation.EditProfileViewModel
+import com.apnipost.app.features.profile.presentation.MembershipUiState
 import com.apnipost.app.features.profile.presentation.ProfileScreen
 import com.apnipost.app.features.splash.presentation.SplashScreen
+import com.apnipost.app.features.subscription.PremiumAccessResolver
+import com.apnipost.app.features.subscription.checkout.CashfreeSubscriptionCheckout
+import com.apnipost.app.features.subscription.presentation.SubscriptionScreen
+import com.apnipost.app.features.subscription.presentation.SubscriptionViewModel
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,6 +55,7 @@ fun AppNavHost() {
     val navController = rememberNavController()
     val appContext = LocalContext.current.applicationContext
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sessionManager = remember(appContext) {
         SessionManager(
             sessionRepository = SessionRepository(
@@ -65,9 +78,13 @@ fun AppNavHost() {
                         popUpTo(Screen.Splash.route) { inclusive = true }
                     }
                 },
-                onNavigateToHome = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
+                onNavigateAfterStartup = {
+                    scope.launch {
+                        navigateAfterPremiumCheck(
+                            navController = navController,
+                            sessionManager = sessionManager,
+                            popUpToRoute = Screen.Splash.route,
+                        )
                     }
                 },
             )
@@ -118,10 +135,12 @@ fun AppNavHost() {
             ) {
                 when {
                     uiState.navigateToHome -> {
-                        navController.navigate(Screen.Home.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
-                        }
                         viewModel.consumeNavigation()
+                        navigateAfterPremiumCheck(
+                            navController = navController,
+                            sessionManager = sessionManager,
+                            popUpToRoute = Screen.Login.route,
+                        )
                     }
                     uiState.navigateToProfileSetup && uiState.normalizedPhone.isNotBlank() -> {
                         navController.navigate(
@@ -166,10 +185,12 @@ fun AppNavHost() {
 
             LaunchedEffect(uiState.isSuccess) {
                 if (uiState.isSuccess) {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.ProfileSetup.route) { inclusive = true }
-                    }
                     viewModel.consumeSuccess()
+                    navigateAfterPremiumCheck(
+                        navController = navController,
+                        sessionManager = sessionManager,
+                        popUpToRoute = Screen.ProfileSetup.route,
+                    )
                 }
             }
 
@@ -203,6 +224,26 @@ fun AppNavHost() {
             val sessionPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
                 session.toDisplayProfilePhotoUri()
             }
+
+            // Hard gate: Home is unreachable without backend ACTIVE premium.
+            LaunchedEffect(session?.id, session?.phone) {
+                val phone = session?.phone?.trim().orEmpty()
+                if (phone.isEmpty()) {
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                    return@LaunchedEffect
+                }
+                val premium = PremiumAccessResolver.isPremiumActive(sessionManager)
+                if (!premium) {
+                    navController.navigate(Screen.Subscription.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+
             val homeViewModel: HomeViewModel = viewModel(
                 factory = HomeViewModel.Factory(
                     appContext = appContext,
@@ -239,28 +280,52 @@ fun AppNavHost() {
         }
 
         composable(Screen.Profile.route) {
-            val scope = rememberCoroutineScope()
+            val profileScope = rememberCoroutineScope()
+            val lifecycleOwner = LocalLifecycleOwner.current
             val session by rememberSessionState(sessionManager)
             val sessionPhotoUri = remember(session?.profilePhoto, session?.lastSyncedAt) {
                 session.toDisplayProfilePhotoUri()
             }
+            var membershipUiState by remember {
+                mutableStateOf<MembershipUiState>(MembershipUiState.Loading)
+            }
 
-            ProfileScreen(
-                name = session?.name.orEmpty(),
-                phone = session?.phone.orEmpty(),
-                profilePhotoUri = sessionPhotoUri,
-                onEditProfileClick = {
-                    navController.navigate(Screen.EditProfile.route)
-                },
-                onAboutAppClick = {
-                    navController.navigate(Screen.About.route)
-                },
-                onPrivacyPolicyClick = { openWebsiteUrl(context, AppUrls.PRIVACY) },
-                onTermsClick = { openWebsiteUrl(context, AppUrls.TERMS) },
-                onRefundClick = { openWebsiteUrl(context, AppUrls.REFUND_POLICY) },
-                onSupportClick = { openWebsiteUrl(context, AppUrls.SUPPORT) },
-                onLogoutClick = {
-                    scope.launch {
+            val subscriptionViewModel: SubscriptionViewModel = viewModel(
+                key = "subscription-${session?.id ?: "loading"}",
+                factory = SubscriptionViewModel.Factory(
+                    phone = session?.phone.orEmpty(),
+                    sessionManager = sessionManager,
+                ),
+            )
+            val subscriptionUiState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
+
+            val onEditProfileClick = remember(navController) {
+                { navController.navigate(Screen.EditProfile.route) }
+            }
+            val onGoPremiumClick = remember(navController) {
+                { navController.navigate(Screen.Subscription.route) }
+            }
+            val onCancelAutoRenewalClick = remember(subscriptionViewModel) {
+                { subscriptionViewModel.onCancelAutoRenewal() }
+            }
+            val onAboutAppClick = remember(navController) {
+                { navController.navigate(Screen.About.route) }
+            }
+            val onPrivacyPolicyClick = remember(context) {
+                { openWebsiteUrl(context, AppUrls.PRIVACY) }
+            }
+            val onTermsClick = remember(context) {
+                { openWebsiteUrl(context, AppUrls.TERMS) }
+            }
+            val onRefundClick = remember(context) {
+                { openWebsiteUrl(context, AppUrls.REFUND_POLICY) }
+            }
+            val onSupportClick = remember(context) {
+                { openWebsiteUrl(context, AppUrls.SUPPORT) }
+            }
+            val onLogoutClick = remember(navController, sessionManager, profileScope) {
+                {
+                    profileScope.launch {
                         sessionManager.logout()
                         navController.navigate(Screen.Login.route) {
                             popUpTo(navController.graph.id) {
@@ -269,7 +334,152 @@ fun AppNavHost() {
                             launchSingleTop = true
                         }
                     }
+                    Unit
+                }
+            }
+
+            LaunchedEffect(lifecycleOwner, session?.phone) {
+                val phone = session?.phone?.trim().orEmpty()
+                if (phone.isEmpty()) {
+                    membershipUiState = MembershipUiState.NonPremium
+                    return@LaunchedEffect
+                }
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    membershipUiState = MembershipUiState.Loading
+                    PremiumAccessResolver.refreshFromBackend(sessionManager)
+                        .onSuccess { data ->
+                            membershipUiState = if (data.isPremium) {
+                                MembershipUiState.Premium(
+                                    endDate = data.end_date,
+                                    nextBillingDate = data.next_billing_date,
+                                    autopayEnabled = data.autopay_enabled,
+                                    planType = data.plan_type,
+                                )
+                            } else {
+                                MembershipUiState.NonPremium
+                            }
+                        }
+                        .onFailure {
+                            membershipUiState = MembershipUiState.NonPremium
+                        }
+                }
+            }
+
+            // After Cancel Auto Renewal finishes, refresh membership from subscription-status.
+            var wasCancellingAutoRenewal by remember { mutableStateOf(false) }
+            LaunchedEffect(subscriptionUiState.isCancellingAutoRenewal) {
+                if (subscriptionUiState.isCancellingAutoRenewal) {
+                    wasCancellingAutoRenewal = true
+                } else if (wasCancellingAutoRenewal) {
+                    wasCancellingAutoRenewal = false
+                    PremiumAccessResolver.refreshFromBackend(sessionManager)
+                        .onSuccess { data ->
+                            membershipUiState = if (data.isPremium) {
+                                MembershipUiState.Premium(
+                                    endDate = data.end_date,
+                                    nextBillingDate = data.next_billing_date,
+                                    autopayEnabled = data.autopay_enabled,
+                                    planType = data.plan_type,
+                                )
+                            } else {
+                                MembershipUiState.NonPremium
+                            }
+                        }
+                }
+            }
+
+            ProfileScreen(
+                name = session?.name.orEmpty(),
+                phone = session?.phone.orEmpty(),
+                profilePhotoUri = sessionPhotoUri,
+                membershipUiState = membershipUiState,
+                isCancellingAutoRenewal = subscriptionUiState.isCancellingAutoRenewal,
+                cancelToastMessage = subscriptionUiState.toastMessage,
+                cancelToastNonce = subscriptionUiState.toastNonce,
+                onEditProfileClick = onEditProfileClick,
+                onGoPremiumClick = onGoPremiumClick,
+                onCancelAutoRenewalClick = onCancelAutoRenewalClick,
+                onAboutAppClick = onAboutAppClick,
+                onPrivacyPolicyClick = onPrivacyPolicyClick,
+                onTermsClick = onTermsClick,
+                onRefundClick = onRefundClick,
+                onSupportClick = onSupportClick,
+                onLogoutClick = onLogoutClick,
+            )
+        }
+
+        composable(Screen.Subscription.route) {
+            val session by rememberSessionState(sessionManager)
+            val activity = LocalContext.current as? Activity
+            val subscriptionScope = rememberCoroutineScope()
+            val subscriptionViewModel: SubscriptionViewModel = viewModel(
+                key = "subscription-${session?.id ?: "loading"}",
+                factory = SubscriptionViewModel.Factory(
+                    phone = session?.phone.orEmpty(),
+                    sessionManager = sessionManager,
+                ),
+            )
+            val uiState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(uiState.checkoutReady) {
+                val checkout = uiState.checkoutReady ?: return@LaunchedEffect
+                subscriptionViewModel.consumeCheckoutReady()
+                val host = activity
+                if (host == null) {
+                    subscriptionViewModel.onCheckoutLaunchFailed(
+                        "पेमेंट स्क्रीन नहीं खुल सकी।",
+                    )
+                    return@LaunchedEffect
+                }
+                CashfreeSubscriptionCheckout.launch(
+                    activity = host,
+                    subscriptionId = checkout.subscriptionId,
+                    subscriptionSessionId = checkout.subscriptionSessionId,
+                ).onFailure { error ->
+                    subscriptionViewModel.onCheckoutLaunchFailed(
+                        error.message ?: "पेमेंट स्क्रीन नहीं खुल सकी।",
+                    )
+                }
+            }
+
+            LaunchedEffect(uiState.premiumUnlocked) {
+                if (uiState.premiumUnlocked) {
+                    subscriptionViewModel.consumePremiumUnlocked()
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+
+            // If already ACTIVE (e.g. returning user), go Home immediately.
+            LaunchedEffect(uiState.isPremium) {
+                if (uiState.isPremium && !uiState.isLoading && !uiState.isVerifying) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+
+            SubscriptionScreen(
+                uiState = uiState,
+                onBackClick = {
+                    val popped = navController.popBackStack()
+                    if (!popped) {
+                        subscriptionScope.launch {
+                            sessionManager.logout()
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    }
                 },
+                onContinueClick = subscriptionViewModel::onContinueClick,
+                onStatusCheckClick = subscriptionViewModel::onStatusCheckClick,
+                onRetryPaymentClick = subscriptionViewModel::onRetryPaymentClick,
+                onNotNowClick = subscriptionViewModel::onNotNowClick,
             )
         }
 
@@ -317,6 +527,22 @@ fun AppNavHost() {
                 onSaveClick = viewModel::onSave,
             )
         }
+    }
+}
+
+/**
+ * Routes to Home only when subscription-status reports Premium; otherwise Subscription.
+ */
+private suspend fun navigateAfterPremiumCheck(
+    navController: NavController,
+    sessionManager: SessionManager,
+    popUpToRoute: String,
+) {
+    val premium = PremiumAccessResolver.isPremiumActive(sessionManager)
+    val destination = if (premium) Screen.Home.route else Screen.Subscription.route
+    navController.navigate(destination) {
+        popUpTo(popUpToRoute) { inclusive = true }
+        launchSingleTop = true
     }
 }
 

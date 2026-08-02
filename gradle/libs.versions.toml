@@ -32,6 +32,9 @@ serialization = "1.9.0"
 # Coroutines
 coroutines = "1.10.2"
 
+# Cashfree Subscriptions / PG Android SDK
+cashfree = "2.5.0"
+
 # Testing
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -87,6 +90,12 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 
 # Coroutines
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+
+# Cashfree
+cashfree-pg-api = { group = "com.cashfree.pg", name = "api", version.ref = "cashfree" }
+
+# Material icons (extended set for premium UI)
+androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }
