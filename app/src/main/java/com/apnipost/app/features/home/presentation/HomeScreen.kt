@@ -291,7 +291,7 @@ fun HomeScreen(
                         ?: R.drawable.profile_dummy
                     val bitmap = renderPostTemplateBitmap(
                         context = context,
-                        templateImageUrl = post.imageUrl,
+                        templateImageUrl = post.mediaUrl,
                         profileImageModel = profileModel,
                         displayName = resolvedDisplayName,
                         geometry = geometry,
@@ -345,7 +345,7 @@ fun HomeScreen(
                         ?: R.drawable.profile_dummy
                     val bitmap = renderPostTemplateBitmap(
                         context = context,
-                        templateImageUrl = post.imageUrl,
+                        templateImageUrl = post.mediaUrl,
                         profileImageModel = profileModel,
                         displayName = resolvedDisplayName,
                         geometry = geometry,
@@ -882,7 +882,7 @@ private fun PostFeedItem(
                     .height(previewHeight),
             ) {
                 PostTemplateCard(
-                    templateImageUrl = post.imageUrl,
+                    templateImageUrl = post.mediaUrl,
                     localPhotoUri = localPhotoUri,
                     remoteProfilePhotoModel = remoteProfilePhotoModel,
                     onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,

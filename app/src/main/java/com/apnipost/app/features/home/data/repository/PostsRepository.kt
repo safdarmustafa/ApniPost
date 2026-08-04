@@ -34,7 +34,8 @@ class PostsRepository {
                 Log.d(
                     TAG,
                     "fetchPosts: dto[$index] id=${dto.id} category=${dto.category} " +
-                        "imageUrl=${dto.imageUrl} createdAt=${dto.createdAt}",
+                        "mediaUrl=${dto.mediaUrl} mediaType=${dto.mediaType} " +
+                        "createdAt=${dto.createdAt}",
                 )
             }
             dtos.map { it.toPost() }.also { posts ->
