@@ -1,6 +1,8 @@
 package com.apnipost.app.features.home.presentation
 
 import android.os.Build
+import android.view.LayoutInflater
+import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -24,19 +27,35 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
+import com.apnipost.app.R
 import com.apnipost.app.features.home.data.model.MediaType
 import kotlin.math.max
 import kotlin.math.min
 
 /** Minimum on-screen fraction before a video is treated as the active feed item. */
 private const val ActiveVisibilityFraction = 0.5f
+
+/**
+ * Start network buffering slightly before autoplay threshold so the first visible
+ * (and upcoming) video reaches playable buffer sooner.
+ */
+private const val PrebufferVisibilityFraction = 0.08f
+
+/** Start playback after this much media is buffered (default ExoPlayer is 2500ms). */
+private const val BufferForPlaybackMs = 400
+
+private const val BufferForPlaybackAfterRebufferMs = 800
+
+private const val MinBufferMs = 5_000
+
+private const val MaxBufferMs = 15_000
 
 /**
  * Ensures only one Home-feed video plays at a time.
@@ -73,6 +92,7 @@ internal object FeedVideoPlaybackCoordinator {
  * Crafto-style looping MP4 for Home feed video posts.
  * Autoplays when it is the active visible item (audio on, device volume).
  * No playback controls. Single active player. Pauses off-screen and on background.
+ * Video always fills the fixed media container (center-crop / clip); never drives card height.
  */
 @Composable
 fun FeedVideoPlayer(
@@ -83,6 +103,7 @@ fun FeedVideoPlayer(
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isInViewport by remember { mutableStateOf(false) }
+    var shouldPrebuffer by remember { mutableStateOf(true) }
     var isLifecycleStarted by remember {
         mutableStateOf(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
@@ -90,23 +111,46 @@ fun FeedVideoPlayer(
     }
 
     val exoPlayer = remember(mediaUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(mediaUrl))
-            repeatMode = Player.REPEAT_MODE_ONE
-            playWhenReady = false
-            prepare()
-        }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                MinBufferMs,
+                MaxBufferMs,
+                BufferForPlaybackMs,
+                BufferForPlaybackAfterRebufferMs,
+            )
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(mediaUrl))
+                repeatMode = Player.REPEAT_MODE_ONE
+                playWhenReady = false
+                prepare()
+            }
     }
 
-    // Autoplay only while visible and Activity is started (not backgrounded).
-    LaunchedEffect(isInViewport, isLifecycleStarted) {
-        if (isInViewport && isLifecycleStarted) {
-            FeedVideoPlaybackCoordinator.requestPlay(exoPlayer)
-        } else {
-            if (exoPlayer.isPlaying) {
-                exoPlayer.pause()
+    // Keep preparing/buffering when nearly on-screen; autoplay only when active.
+    LaunchedEffect(shouldPrebuffer, isInViewport, isLifecycleStarted, exoPlayer) {
+        when {
+            isInViewport && isLifecycleStarted -> {
+                FeedVideoPlaybackCoordinator.requestPlay(exoPlayer)
             }
-            FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
+            shouldPrebuffer && isLifecycleStarted -> {
+                if (exoPlayer.isPlaying) {
+                    exoPlayer.pause()
+                }
+                FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
+            }
+            else -> {
+                if (exoPlayer.isPlaying) {
+                    exoPlayer.pause()
+                }
+                FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
+            }
         }
     }
 
@@ -137,38 +181,50 @@ fun FeedVideoPlayer(
 
     Box(
         modifier = modifier
+            .clipToBounds()
             .background(Color.Black)
             .onGloballyPositioned { coordinates ->
                 if (!coordinates.isAttached) {
                     isInViewport = false
+                    shouldPrebuffer = false
                     return@onGloballyPositioned
                 }
                 val bounds = coordinates.boundsInWindow()
                 val viewHeight = view.height.toFloat()
                 if (bounds.height <= 0f || bounds.width <= 0f || viewHeight <= 0f) {
                     isInViewport = false
+                    shouldPrebuffer = false
                     return@onGloballyPositioned
                 }
                 val visibleHeight =
                     min(bounds.bottom, viewHeight) - max(bounds.top, 0f)
                 val fraction = (visibleHeight / bounds.height).coerceIn(0f, 1f)
                 isInViewport = fraction >= ActiveVisibilityFraction
+                shouldPrebuffer = fraction >= PrebufferVisibilityFraction
             },
     ) {
         AndroidView(
             factory = { viewContext ->
-                PlayerView(viewContext).apply {
-                    player = exoPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                }
+                (
+                    LayoutInflater.from(viewContext)
+                        .inflate(R.layout.feed_player_view, /* root = */ null, /* attachToRoot = */ false)
+                        as PlayerView
+                    ).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        player = exoPlayer
+                    }
             },
             update = { playerView ->
                 if (playerView.player !== exoPlayer) {
                     playerView.player = exoPlayer
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds(),
         )
     }
 }

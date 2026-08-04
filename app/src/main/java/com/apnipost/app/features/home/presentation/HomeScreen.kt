@@ -37,7 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -304,28 +305,23 @@ fun HomeScreen(
                         ?: R.drawable.profile_dummy
                     when (mediaType) {
                         MediaType.VIDEO, MediaType.GIF -> {
-                            val output = File(
-                                context.cacheDir,
-                                "export_${post.id}_${System.currentTimeMillis()}.mp4",
+                            val profileKey = VisibleBrandedExportCache.profileKey(
+                                localPhotoUri = selectedUserPhotoUri,
+                                sessionProfilePhotoUri = sessionProfilePhotoUri,
                             )
-                            try {
-                                exportBrandedMediaMp4(
-                                    context = context,
-                                    mediaUrl = post.mediaUrl,
-                                    mediaType = mediaType,
-                                    profileImageModel = profileModel,
-                                    displayName = resolvedDisplayName,
-                                    geometry = measuredGeometry,
-                                    outputFile = output,
-                                )
-                                saveExportedMp4ToGallery(
-                                    context = context,
-                                    sourceFile = output,
-                                    displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
-                                )
-                            } finally {
-                                output.delete()
-                            }
+                            val exported = VisibleBrandedExportCache.getOrExport(
+                                context = context,
+                                post = post,
+                                profileImageModel = profileModel,
+                                displayName = resolvedDisplayName,
+                                profileKey = profileKey,
+                                geometry = measuredGeometry,
+                            )
+                            saveExportedMp4ToGallery(
+                                context = context,
+                                sourceFile = exported,
+                                displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
+                            )
                         }
                         else -> {
                             val bitmap = renderPostTemplateBitmap(
@@ -390,28 +386,23 @@ fun HomeScreen(
                         ?: R.drawable.profile_dummy
                     when (mediaType) {
                         MediaType.VIDEO, MediaType.GIF -> {
-                            val output = File(
-                                context.cacheDir,
-                                "whatsapp_export_${post.id}.mp4",
+                            val profileKey = VisibleBrandedExportCache.profileKey(
+                                localPhotoUri = selectedUserPhotoUri,
+                                sessionProfilePhotoUri = sessionProfilePhotoUri,
                             )
-                            try {
-                                exportBrandedMediaMp4(
-                                    context = context,
-                                    mediaUrl = post.mediaUrl,
-                                    mediaType = mediaType,
-                                    profileImageModel = profileModel,
-                                    displayName = resolvedDisplayName,
-                                    geometry = measuredGeometry,
-                                    outputFile = output,
-                                )
-                                cacheExportedMp4ForShare(
-                                    context = context,
-                                    sourceFile = output,
-                                    fileBaseName = "whatsapp_share_${post.id}",
-                                )
-                            } finally {
-                                output.delete()
-                            }
+                            val exported = VisibleBrandedExportCache.getOrExport(
+                                context = context,
+                                post = post,
+                                profileImageModel = profileModel,
+                                displayName = resolvedDisplayName,
+                                profileKey = profileKey,
+                                geometry = measuredGeometry,
+                            )
+                            cacheExportedMp4ForShare(
+                                context = context,
+                                sourceFile = exported,
+                                fileBaseName = "whatsapp_share_${post.id}",
+                            )
                         }
                         else -> {
                             val bitmap = renderPostTemplateBitmap(
@@ -499,6 +490,7 @@ fun HomeScreen(
                 isPostsLoading = isPostsLoading,
                 filteredPosts = filteredPosts,
                 localPhotoUri = selectedUserPhotoUri,
+                sessionProfilePhotoUri = sessionProfilePhotoUri,
                 remoteProfilePhotoModel = remoteProfilePhotoModel,
                 onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
                 displayName = resolvedDisplayName,
@@ -753,6 +745,7 @@ private fun PostSection(
     isPostsLoading: Boolean,
     filteredPosts: List<Post>,
     localPhotoUri: Uri?,
+    sessionProfilePhotoUri: Uri?,
     remoteProfilePhotoModel: Any,
     onRemoteProfilePhotoLoaded: () -> Unit,
     displayName: String,
@@ -766,7 +759,10 @@ private fun PostSection(
     val showEmpty = !isPostsLoading && filteredPosts.isEmpty()
     val showPosts = filteredPosts.isNotEmpty()
 
-    Box(modifier = modifier) {
+    BoxWithConstraints(modifier = modifier) {
+        // One complete post fills the LazyColumn viewport (below categories).
+        val postViewportHeight = maxHeight
+
         AnimatedVisibility(
             visible = showLoadingCard,
             enter = fadeIn(),
@@ -776,7 +772,8 @@ private fun PostSection(
             PostsLoadingCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .height(postViewportHeight)
+                    .padding(horizontal = 16.dp),
             )
         }
 
@@ -788,23 +785,34 @@ private fun PostSection(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                items(
+                itemsIndexed(
                     items = filteredPosts,
-                    key = { it.id },
-                ) { post ->
+                    key = { _, post -> post.id },
+                ) { index, post ->
+                    val retainPostIds = buildSet {
+                        add(post.id)
+                        filteredPosts.getOrNull(index - 1)?.id?.let { add(it) }
+                        filteredPosts.getOrNull(index + 1)?.id?.let { add(it) }
+                    }
                     PostFeedItem(
                         post = post,
+                        nextPostForExport = filteredPosts.getOrNull(index + 1),
                         localPhotoUri = localPhotoUri,
+                        sessionProfilePhotoUri = sessionProfilePhotoUri,
                         remoteProfilePhotoModel = remoteProfilePhotoModel,
                         onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
                         displayName = displayName,
                         changePhotoEnabled = changePhotoEnabled,
+                        retainExportPostIds = retainPostIds,
                         onWhatsappShareClick = { geometry -> onWhatsappShareClick(post, geometry) },
                         onDownloadClick = { geometry -> onDownloadClick(post, geometry) },
                         onChangeYourPhotoClick = onChangeYourPhotoClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillParentMaxHeight(),
                     )
                 }
             }
@@ -837,28 +845,24 @@ private fun PostSection(
 private fun PostsLoadingCard(
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val previewHeight = maxWidth * PostTemplateDesign.HeightFactor
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(previewHeight)
-                .clip(RoundedCornerShape(12.dp))
-                .background(HomeAccentBlueSoft),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(40.dp),
-                    color = HomeAccentBlue,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Loading posts...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = HomeOnSurfaceMuted,
-                )
-            }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(HomeAccentBlueSoft),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(40.dp),
+                color = HomeAccentBlue,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Loading posts...",
+                style = MaterialTheme.typography.bodyMedium,
+                color = HomeOnSurfaceMuted,
+            )
         }
     }
 }
@@ -934,6 +938,7 @@ private fun HomeCategoryChip(
 private fun PostFeedItem(
     post: Post,
     localPhotoUri: Uri?,
+    sessionProfilePhotoUri: Uri?,
     remoteProfilePhotoModel: Any,
     onRemoteProfilePhotoLoaded: () -> Unit,
     displayName: String,
@@ -941,34 +946,88 @@ private fun PostFeedItem(
     onDownloadClick: (PostTemplateGeometry?) -> Unit,
     onChangeYourPhotoClick: () -> Unit,
     changePhotoEnabled: Boolean = true,
+    retainExportPostIds: Set<String> = emptySet(),
+    nextPostForExport: Post? = null,
     modifier: Modifier = Modifier,
 ) {
     // Geometry measured by the on-screen card; Download/Share replay it so the
     // exported image matches this preview exactly.
     var templateGeometry by remember { mutableStateOf<PostTemplateGeometry?>(null) }
+    val context = LocalContext.current
+    val prefetchScope = rememberCoroutineScope()
+    val profileModel: Any = localPhotoUri
+        ?: sessionProfilePhotoUri
+        ?: R.drawable.profile_dummy
+    val profileKey = VisibleBrandedExportCache.profileKey(
+        localPhotoUri = localPhotoUri,
+        sessionProfilePhotoUri = sessionProfilePhotoUri,
+    )
+
+    // Prefetch branded export for the visible video/GIF once geometry is ready.
+    LaunchedEffect(
+        post.id,
+        post.mediaUrl,
+        post.mediaType,
+        nextPostForExport?.id,
+        displayName,
+        profileKey,
+        templateGeometry,
+        retainExportPostIds,
+    ) {
+        val geometry = templateGeometry ?: return@LaunchedEffect
+        val retainIds = retainExportPostIds.ifEmpty { setOf(post.id) }
+        val mediaType = post.mediaType.trim().lowercase()
+        if (mediaType == MediaType.VIDEO || mediaType == MediaType.GIF) {
+            VisibleBrandedExportCache.prefetch(
+                scope = prefetchScope,
+                context = context,
+                post = post,
+                profileImageModel = profileModel,
+                displayName = displayName,
+                profileKey = profileKey,
+                geometry = geometry,
+                retainPostIds = retainIds,
+            )
+        }
+        val next = nextPostForExport
+        if (next != null) {
+            val nextType = next.mediaType.trim().lowercase()
+            if (nextType == MediaType.VIDEO || nextType == MediaType.GIF) {
+                VisibleBrandedExportCache.prefetch(
+                    scope = prefetchScope,
+                    context = context,
+                    post = next,
+                    profileImageModel = profileModel,
+                    displayName = displayName,
+                    profileKey = profileKey,
+                    geometry = geometry,
+                    retainPostIds = retainIds,
+                )
+            }
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val previewHeight = maxWidth * PostTemplateDesign.HeightFactor
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(previewHeight),
-            ) {
-                PostTemplateCard(
-                    templateImageUrl = post.mediaUrl,
-                    mediaType = post.mediaType,
-                    localPhotoUri = localPhotoUri,
-                    remoteProfilePhotoModel = remoteProfilePhotoModel,
-                    onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
-                    displayName = displayName,
-                    onGeometryMeasured = { templateGeometry = it },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        // Media fills remaining viewport above actions so one post occupies the screen.
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds(),
+        ) {
+            PostTemplateCard(
+                templateImageUrl = post.mediaUrl,
+                mediaType = post.mediaType,
+                localPhotoUri = localPhotoUri,
+                remoteProfilePhotoModel = remoteProfilePhotoModel,
+                onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
+                displayName = displayName,
+                onGeometryMeasured = { templateGeometry = it },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         Column(
