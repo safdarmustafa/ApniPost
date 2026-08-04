@@ -118,6 +118,13 @@ dependencies {
     // Hindi: Images load karne ke liye (compose + HTTPS network fetcher).
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.coil.gif)
+
+    // Media3 — Home feed playback + branded video/GIF export overlay.
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
 
     // Coroutines
     // Hindi: Async operations ke liye.

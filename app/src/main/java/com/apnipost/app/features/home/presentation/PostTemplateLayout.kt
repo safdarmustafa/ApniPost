@@ -54,6 +54,7 @@ import com.apnipost.app.features.editor.presentation.decodeProfile
 import com.apnipost.app.features.editor.presentation.decodeRemoteUrl
 import com.apnipost.app.features.editor.presentation.drawCenterCrop
 import com.apnipost.app.features.editor.presentation.typefaceForWeight
+import com.apnipost.app.features.home.data.model.MediaType
 import kotlin.math.roundToInt
 
 private const val ExportWidthPx = 1080
@@ -101,6 +102,8 @@ data class PostTemplateGeometry(
 /**
  * The one and only personalized template layout: the Home preview renders it,
  * and Download / Share replay the geometry it reports via [onGeometryMeasured].
+ *
+ * Media area is dynamic (image / video / gif); overlay chrome is unchanged.
  */
 @Composable
 fun PostTemplateCard(
@@ -111,6 +114,7 @@ fun PostTemplateCard(
     displayName: String,
     onGeometryMeasured: (PostTemplateGeometry) -> Unit,
     modifier: Modifier = Modifier,
+    mediaType: String = MediaType.IMAGE,
 ) {
     val density = LocalDensity.current
     var cardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -130,11 +134,10 @@ fun PostTemplateCard(
     }
 
     Box(modifier = modifier.onGloballyPositioned { cardCoordinates = it }) {
-        AsyncImage(
-            model = templateImageUrl,
-            contentDescription = null,
+        TemplateMediaRenderer(
+            mediaUrl = templateImageUrl,
+            mediaType = mediaType,
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
         )
 
         Column(
@@ -257,6 +260,9 @@ private fun measurePostTemplateGeometry(
     )
 }
 
+/** Export canvas width used by image / video / GIF template exports. */
+internal const val PostTemplateExportWidthPx = ExportWidthPx
+
 /**
  * Off-screen export of [PostTemplateCard] for Download and Share.
  *
@@ -285,6 +291,56 @@ fun renderPostTemplateBitmap(
         template.recycle()
     }
 
+    drawPostTemplateOverlay(
+        canvas = canvas,
+        canvasWidth = canvasWidth,
+        geometry = geometry,
+        context = context,
+        profileImageModel = profileImageModel,
+        displayName = displayName,
+    )
+
+    return output
+}
+
+/**
+ * Transparent overlay only (profile photo + name) using the measured geometry from
+ * [PostTemplateCard]. Reused by image bitmap export and video / GIF burn-in.
+ */
+internal fun renderPostTemplateOverlayBitmap(
+    context: Context,
+    profileImageModel: Any,
+    displayName: String,
+    geometry: PostTemplateGeometry,
+    width: Int = ExportWidthPx,
+): Bitmap {
+    val canvasWidth = width.toFloat()
+    val canvasHeight = (canvasWidth * geometry.heightFactor).roundToInt()
+    val output = Bitmap.createBitmap(width, canvasHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    drawPostTemplateOverlay(
+        canvas = canvas,
+        canvasWidth = canvasWidth,
+        geometry = geometry,
+        context = context,
+        profileImageModel = profileImageModel,
+        displayName = displayName,
+    )
+    return output
+}
+
+/**
+ * Draws the existing template chrome onto [canvas]. Not a second template —
+ * same photo / name math as [renderPostTemplateBitmap].
+ */
+internal fun drawPostTemplateOverlay(
+    canvas: Canvas,
+    canvasWidth: Float,
+    geometry: PostTemplateGeometry,
+    context: Context,
+    profileImageModel: Any,
+    displayName: String,
+) {
     val photoSize = canvasWidth * geometry.photoSize
     val photoLeft = canvasWidth * geometry.photoLeft
     val photoTop = canvasWidth * geometry.photoTop
@@ -320,8 +376,6 @@ fun renderPostTemplateBitmap(
         canvasWidth * geometry.nameBaselineY,
         textPaint,
     )
-
-    return output
 }
 
 private fun drawCircularPhoto(

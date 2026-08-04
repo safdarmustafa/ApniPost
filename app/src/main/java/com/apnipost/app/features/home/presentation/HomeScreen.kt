@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -88,6 +89,7 @@ import com.apnipost.app.core.image.rememberProfilePhotoModel
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.editor.presentation.saveBitmapToMediaStore
 import com.apnipost.app.features.home.data.model.Category
+import com.apnipost.app.features.home.data.model.MediaType
 import com.apnipost.app.features.home.data.model.Post
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,6 +99,7 @@ import java.io.FileOutputStream
 
 private val CategoryChipSpacing = 8.dp
 private val CategoryChipHeight = 32.dp
+private const val HomeExportLogTag = "ApniPostExport"
 private val ChipSelectionAnimMillis = 180
 private val CategoryChipShape = RoundedCornerShape(percent = 50)
 private val MoreSheetTopCorner = 28.dp
@@ -283,25 +286,65 @@ fun HomeScreen(
     }
 
     fun downloadPost(post: Post, geometry: PostTemplateGeometry?) {
+        if (geometry == null) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.home_download_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val measuredGeometry = geometry
         scope.launch {
-            val success = geometry != null && withContext(Dispatchers.IO) {
+            val mediaType = post.mediaType.trim().lowercase()
+            val success = withContext(Dispatchers.IO) {
                 runCatching {
                     val profileModel: Any = selectedUserPhotoUri
                         ?: sessionProfilePhotoUri
                         ?: R.drawable.profile_dummy
-                    val bitmap = renderPostTemplateBitmap(
-                        context = context,
-                        templateImageUrl = post.mediaUrl,
-                        profileImageModel = profileModel,
-                        displayName = resolvedDisplayName,
-                        geometry = geometry,
-                    )
-                    saveBitmapToMediaStore(
-                        context = context,
-                        bitmap = bitmap,
-                        displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
-                    )
-                    bitmap.recycle()
+                    when (mediaType) {
+                        MediaType.VIDEO, MediaType.GIF -> {
+                            val output = File(
+                                context.cacheDir,
+                                "export_${post.id}_${System.currentTimeMillis()}.mp4",
+                            )
+                            try {
+                                exportBrandedMediaMp4(
+                                    context = context,
+                                    mediaUrl = post.mediaUrl,
+                                    mediaType = mediaType,
+                                    profileImageModel = profileModel,
+                                    displayName = resolvedDisplayName,
+                                    geometry = measuredGeometry,
+                                    outputFile = output,
+                                )
+                                saveExportedMp4ToGallery(
+                                    context = context,
+                                    sourceFile = output,
+                                    displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
+                                )
+                            } finally {
+                                output.delete()
+                            }
+                        }
+                        else -> {
+                            val bitmap = renderPostTemplateBitmap(
+                                context = context,
+                                templateImageUrl = post.mediaUrl,
+                                profileImageModel = profileModel,
+                                displayName = resolvedDisplayName,
+                                geometry = measuredGeometry,
+                            )
+                            saveBitmapToMediaStore(
+                                context = context,
+                                bitmap = bitmap,
+                                displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
+                            )
+                            bitmap.recycle()
+                        }
+                    }
+                }.onFailure { error ->
+                    Log.e(HomeExportLogTag, "Download export failed for post=${post.id}", error)
                 }.isSuccess
             }
             val message = if (success) {
@@ -336,34 +379,67 @@ fun HomeScreen(
             ).show()
             return
         }
+        val measuredGeometry = geometry
 
+        val mediaType = post.mediaType.trim().lowercase()
         scope.launch {
-            val shareUri = withContext(Dispatchers.IO) {
+            val sharePayload = withContext(Dispatchers.IO) {
                 runCatching {
                     val profileModel: Any = selectedUserPhotoUri
                         ?: sessionProfilePhotoUri
                         ?: R.drawable.profile_dummy
-                    val bitmap = renderPostTemplateBitmap(
-                        context = context,
-                        templateImageUrl = post.mediaUrl,
-                        profileImageModel = profileModel,
-                        displayName = resolvedDisplayName,
-                        geometry = geometry,
-                    )
-                    val file = File(context.cacheDir, "whatsapp_share_${post.id}.png")
-                    FileOutputStream(file).use { stream ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                    when (mediaType) {
+                        MediaType.VIDEO, MediaType.GIF -> {
+                            val output = File(
+                                context.cacheDir,
+                                "whatsapp_export_${post.id}.mp4",
+                            )
+                            try {
+                                exportBrandedMediaMp4(
+                                    context = context,
+                                    mediaUrl = post.mediaUrl,
+                                    mediaType = mediaType,
+                                    profileImageModel = profileModel,
+                                    displayName = resolvedDisplayName,
+                                    geometry = measuredGeometry,
+                                    outputFile = output,
+                                )
+                                cacheExportedMp4ForShare(
+                                    context = context,
+                                    sourceFile = output,
+                                    fileBaseName = "whatsapp_share_${post.id}",
+                                )
+                            } finally {
+                                output.delete()
+                            }
+                        }
+                        else -> {
+                            val bitmap = renderPostTemplateBitmap(
+                                context = context,
+                                templateImageUrl = post.mediaUrl,
+                                profileImageModel = profileModel,
+                                displayName = resolvedDisplayName,
+                                geometry = measuredGeometry,
+                            )
+                            val file = File(context.cacheDir, "whatsapp_share_${post.id}.png")
+                            FileOutputStream(file).use { stream ->
+                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                            }
+                            bitmap.recycle()
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file,
+                            )
+                            uri to "image/png"
+                        }
                     }
-                    bitmap.recycle()
-                    FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        file,
-                    )
+                }.onFailure { error ->
+                    Log.e(HomeExportLogTag, "WhatsApp export failed for post=${post.id}", error)
                 }.getOrNull()
             }
 
-            if (shareUri == null) {
+            if (sharePayload == null) {
                 Toast.makeText(
                     context,
                     context.getString(R.string.home_download_failed),
@@ -372,8 +448,9 @@ fun HomeScreen(
                 return@launch
             }
 
+            val (shareUri, mimeType) = sharePayload
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
+                type = if (mimeType.startsWith("video/")) "video/*" else mimeType
                 putExtra(Intent.EXTRA_STREAM, shareUri)
                 setPackage("com.whatsapp")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -883,6 +960,7 @@ private fun PostFeedItem(
             ) {
                 PostTemplateCard(
                     templateImageUrl = post.mediaUrl,
+                    mediaType = post.mediaType,
                     localPhotoUri = localPhotoUri,
                     remoteProfilePhotoModel = remoteProfilePhotoModel,
                     onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
