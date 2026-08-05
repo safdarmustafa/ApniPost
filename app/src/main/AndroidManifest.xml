@@ -58,13 +58,13 @@
             android:value="@string/facebook_client_token" />
         <meta-data
             android:name="com.facebook.sdk.AutoInitEnabled"
-            android:value="false" />
+            android:value="true" />
         <meta-data
             android:name="com.facebook.sdk.AutoLogAppEventsEnabled"
-            android:value="false" />
+            android:value="true" />
         <meta-data
             android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled"
-            android:value="false" />
+            android:value="true" />
 
         <activity
             android:name=".MainActivity"

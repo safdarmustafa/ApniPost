@@ -71,6 +71,8 @@ android {
         val metaClientToken = supabaseProperty("META_CLIENT_TOKEN").ifBlank { "PLACEHOLDER_CLIENT_TOKEN" }
         buildConfigField("String", "META_APP_ID", "\"$metaAppId\"")
         buildConfigField("String", "META_CLIENT_TOKEN", "\"$metaClientToken\"")
+        resValue("string", "facebook_app_id", metaAppId)
+        resValue("string", "facebook_client_token", metaClientToken)
     }
 
     buildTypes {
@@ -90,6 +92,9 @@ android {
 
         // Hindi: BuildConfig constants generate karega.
         buildConfig = true
+
+        // Required for defaultConfig resValue (facebook_app_id / facebook_client_token).
+        resValues = true
     }
 }
 
