@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +75,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,7 +88,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.apnipost.app.R
+import com.apnipost.app.core.analytics.AnalyticsConstants
+import com.apnipost.app.core.analytics.AnalyticsEvent
+import com.apnipost.app.core.analytics.AnalyticsManager
 import com.apnipost.app.core.image.rememberImageSelectionLauncher
 import com.apnipost.app.core.image.rememberProfilePhotoModel
 import com.apnipost.app.core.theme.ApniPostTheme
@@ -92,12 +102,16 @@ import com.apnipost.app.features.editor.presentation.saveBitmapToMediaStore
 import com.apnipost.app.features.home.data.model.Category
 import com.apnipost.app.features.home.data.model.MediaType
 import com.apnipost.app.features.home.data.model.Post
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+/** Same threshold as Home feed video autoplay (≥50% visible ⇒ actively viewed). */
+private const val PostViewedVisibilityFraction = 0.5f
 private val CategoryChipSpacing = 8.dp
 private val CategoryChipHeight = 32.dp
 private const val HomeExportLogTag = "ApniPostExport"
@@ -357,6 +371,11 @@ fun HomeScreen(
             } else {
                 context.getString(R.string.home_download_failed)
             }
+            if (success) {
+                AnalyticsManager.track(
+                    AnalyticsEvent.DownloadSuccess(mediaType = mediaType),
+                )
+            }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
@@ -462,6 +481,13 @@ fun HomeScreen(
             }
             runCatching {
                 context.startActivity(intent)
+            }.onSuccess {
+                AnalyticsManager.track(
+                    AnalyticsEvent.ShareSuccess(
+                        mediaType = mediaType,
+                        platform = AnalyticsConstants.Platform.WHATSAPP,
+                    ),
+                )
             }.onFailure {
                 Toast.makeText(
                     context,
@@ -968,6 +994,13 @@ private fun PostFeedItem(
     // exported image matches this preview exactly.
     var templateGeometry by remember { mutableStateOf<PostTemplateGeometry?>(null) }
     val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isActivelyViewed by remember(post.id) { mutableStateOf(false) }
+    var trackedCurrentView by remember(post.id) { mutableStateOf(false) }
+    var isLifecycleStarted by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     val profileModel: Any = localPhotoUri
         ?: sessionProfilePhotoUri
         ?: R.drawable.profile_dummy
@@ -975,6 +1008,35 @@ private fun PostFeedItem(
         localPhotoUri = localPhotoUri,
         sessionProfilePhotoUri = sessionProfilePhotoUri,
     )
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> isLifecycleStarted = true
+                Lifecycle.Event.ON_STOP -> isLifecycleStarted = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Fire once per continuous ≥50% visibility window (same gate as video autoplay).
+    LaunchedEffect(post.id, isActivelyViewed, isLifecycleStarted) {
+        if (!isActivelyViewed) {
+            trackedCurrentView = false
+            return@LaunchedEffect
+        }
+        if (!isLifecycleStarted || trackedCurrentView) return@LaunchedEffect
+        trackedCurrentView = true
+        AnalyticsManager.track(
+            AnalyticsEvent.PostViewed(
+                postId = post.id,
+                category = post.category,
+                mediaType = post.mediaType.trim().lowercase(),
+            ),
+        )
+    }
 
     // Prefetch branded export for the visible video/GIF once geometry is ready.
     LaunchedEffect(
@@ -1019,7 +1081,24 @@ private fun PostFeedItem(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coordinates ->
+                if (!coordinates.isAttached) {
+                    isActivelyViewed = false
+                    return@onGloballyPositioned
+                }
+                val bounds = coordinates.boundsInWindow()
+                val viewHeight = view.height.toFloat()
+                if (bounds.height <= 0f || bounds.width <= 0f || viewHeight <= 0f) {
+                    isActivelyViewed = false
+                    return@onGloballyPositioned
+                }
+                val visibleHeight =
+                    min(bounds.bottom, viewHeight) - max(bounds.top, 0f)
+                val fraction = (visibleHeight / bounds.height).coerceIn(0f, 1f)
+                isActivelyViewed = fraction >= PostViewedVisibilityFraction
+            },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Media fills remaining viewport above actions so one post occupies the screen.

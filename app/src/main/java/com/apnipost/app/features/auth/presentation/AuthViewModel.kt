@@ -3,6 +3,9 @@ package com.apnipost.app.features.auth.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.core.analytics.AnalyticsConstants
+import com.apnipost.app.core.analytics.AnalyticsEvent
+import com.apnipost.app.core.analytics.AnalyticsManager
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.features.auth.data.remote.toUserSession
 import com.apnipost.app.features.auth.data.repository.AuthException
@@ -167,6 +170,14 @@ class AuthViewModel(
                             return@onSuccess
                         }
                         manager.saveSession(user.toUserSession())
+                    }
+
+                    // Authenticated (new or returning) — phone OTP is the only method today.
+                    AnalyticsManager.track(
+                        AnalyticsEvent.LoginSuccess(method = AnalyticsConstants.Method.PHONE),
+                    )
+                    data.user?.id?.let { userId ->
+                        AnalyticsManager.identify(userId.toString())
                     }
 
                     _uiState.update {

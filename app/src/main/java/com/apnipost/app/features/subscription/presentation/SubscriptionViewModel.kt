@@ -3,6 +3,8 @@ package com.apnipost.app.features.subscription.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.core.analytics.AnalyticsEvent
+import com.apnipost.app.core.analytics.AnalyticsManager
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.core.session.model.SubscriptionStatus
 import com.apnipost.app.features.subscription.checkout.SubscriptionCheckoutBridge
@@ -72,6 +74,15 @@ class SubscriptionViewModel(
      * Prevents late create results from setting isCheckoutInProgress without a user tap.
      */
     private var userCheckoutArmed: Boolean = false
+
+    /** Guard so each Cashfree launch records at most one payment_initiated. */
+    private var paymentInitiatedForSessionId: String? = null
+
+    /** True after payment_initiated until success or failure is recorded. */
+    private var awaitingPaymentOutcome: Boolean = false
+
+    /** Last known plan_type from subscription-status (fallback: monthly). */
+    private var lastPlanType: String = DEFAULT_PLAN_TYPE
 
     init {
         observeBusyFlagChanges()
@@ -148,6 +159,7 @@ class SubscriptionViewModel(
             }
             repository.getSubscriptionStatus(phone)
                 .onSuccess { data ->
+                    data.plan_type?.takeIf { it.isNotBlank() }?.let { lastPlanType = it }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -323,6 +335,7 @@ class SubscriptionViewModel(
 
     fun onCheckoutLaunchFailed(@Suppress("UNUSED_PARAMETER") message: String) {
         userCheckoutArmed = false
+        trackPaymentFailed(message.ifBlank { MSG_CHECKOUT_OPEN_FAIL })
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -370,6 +383,7 @@ class SubscriptionViewModel(
                 ),
             )
         }
+        trackPaymentInitiated(cached.subscriptionSessionId)
         return true
     }
 
@@ -469,6 +483,7 @@ class SubscriptionViewModel(
                 checkoutReady = session,
             )
         }
+        trackPaymentInitiated(session.subscriptionSessionId)
     }
 
     private fun observeCheckoutEvents() {
@@ -517,6 +532,7 @@ class SubscriptionViewModel(
                         premiumVerifyJob?.cancel()
                         premiumVerifyJob = null
                         val toast = toastForCheckoutFailure(event.message)
+                        trackPaymentFailed(toast)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -553,8 +569,10 @@ class SubscriptionViewModel(
             try {
                 repository.getSubscriptionStatus(phone)
                     .onSuccess { data ->
+                        data.plan_type?.takeIf { it.isNotBlank() }?.let { lastPlanType = it }
                         if (data.isPremium) {
                             persistPremiumSession()
+                            trackPaymentSuccess(planType = lastPlanType)
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
@@ -643,6 +661,7 @@ class SubscriptionViewModel(
                 val result = repository.getSubscriptionStatus(phone)
                 result.onSuccess { data ->
                     sawStatusResponse = true
+                    data.plan_type?.takeIf { it.isNotBlank() }?.let { lastPlanType = it }
                     _uiState.update {
                         it.copy(
                             isPremium = data.isPremium,
@@ -652,6 +671,7 @@ class SubscriptionViewModel(
                     if (data.isPremium) {
                         unlocked = true
                         persistPremiumSession()
+                        trackPaymentSuccess(planType = lastPlanType)
                         _uiState.update {
                             it.copy(
                                 isVerifying = false,
@@ -730,6 +750,37 @@ class SubscriptionViewModel(
         )
     }
 
+    private fun trackPaymentInitiated(sessionId: String) {
+        if (paymentInitiatedForSessionId == sessionId && awaitingPaymentOutcome) return
+        paymentInitiatedForSessionId = sessionId
+        awaitingPaymentOutcome = true
+        AnalyticsManager.track(
+            AnalyticsEvent.PaymentInitiated(planType = lastPlanType.ifBlank { DEFAULT_PLAN_TYPE }),
+        )
+    }
+
+    private fun trackPaymentSuccess(planType: String) {
+        if (!awaitingPaymentOutcome) return
+        awaitingPaymentOutcome = false
+        AnalyticsManager.track(
+            AnalyticsEvent.PaymentSuccess(
+                planType = planType.ifBlank { DEFAULT_PLAN_TYPE },
+                amount = AUTHORIZATION_AMOUNT,
+            ),
+        )
+    }
+
+    private fun trackPaymentFailed(error: String) {
+        if (!awaitingPaymentOutcome) return
+        awaitingPaymentOutcome = false
+        AnalyticsManager.track(
+            AnalyticsEvent.PaymentFailed(
+                planType = lastPlanType.ifBlank { DEFAULT_PLAN_TYPE },
+                error = error,
+            ),
+        )
+    }
+
     class Factory(
         private val phone: String,
         private val sessionManager: SessionManager,
@@ -746,6 +797,9 @@ class SubscriptionViewModel(
     companion object {
         private const val STATUS_POLL_ATTEMPTS = 3
         private const val STATUS_POLL_DELAY_MS = 1_000L
+        private const val DEFAULT_PLAN_TYPE = "monthly"
+        /** ₹3 authorization charge shown on the subscription CTA. */
+        private const val AUTHORIZATION_AMOUNT = 3.0
 
         /**
          * Sticky across ViewModel recreation: after Failure, stay true until user taps Continue/Retry.

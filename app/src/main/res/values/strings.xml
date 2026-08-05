@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">ApniPost</string>
+    <!-- Meta SDK manifest placeholders (real values come from BuildConfig / MetaProvider). -->
+    <string name="facebook_app_id" translatable="false">PLACEHOLDER_APP_ID</string>
+    <string name="facebook_client_token" translatable="false">PLACEHOLDER_CLIENT_TOKEN</string>
     <string name="splash_logo_content_description">ApniPost logo</string>
     <string name="login_title">Mobile Number Enter Karein</string>
     <string name="login_subtitle">Hum aapke number par verification code bhejenge</string>

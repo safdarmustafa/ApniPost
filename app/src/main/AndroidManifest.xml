@@ -33,6 +33,7 @@
     </queries>
 
     <application
+        android:name=".ApniPostApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -47,6 +48,23 @@
             android:name="cashfree_subscription_flow_enable"
             android:value="true"
             tools:replace="android:value" />
+
+        <!-- Meta SDK: Auto-init OFF so MetaProvider can skip safely on placeholders -->
+        <meta-data
+            android:name="com.facebook.sdk.ApplicationId"
+            android:value="@string/facebook_app_id" />
+        <meta-data
+            android:name="com.facebook.sdk.ClientToken"
+            android:value="@string/facebook_client_token" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoInitEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogAppEventsEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled"
+            android:value="false" />
 
         <activity
             android:name=".MainActivity"

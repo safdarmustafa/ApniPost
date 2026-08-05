@@ -21,4 +21,16 @@ object AppConfig {
     /** Cashfree SDK environment: TEST (sandbox) or PRODUCTION. */
     val cashfreeEnv: String
         get() = BuildConfig.CASHFREE_ENV
+
+    /** Mixpanel project token. Empty when not configured in local.properties. */
+    val mixpanelToken: String
+        get() = BuildConfig.MIXPANEL_TOKEN
+
+    /** Meta App ID. Placeholder until real credentials are configured. */
+    val metaAppId: String
+        get() = BuildConfig.META_APP_ID
+
+    /** Meta Client Token. Placeholder until real credentials are configured. */
+    val metaClientToken: String
+        get() = BuildConfig.META_CLIENT_TOKEN
 }

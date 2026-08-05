@@ -58,6 +58,19 @@ android {
             "CASHFREE_ENV",
             "\"${supabaseProperty("CASHFREE_ENV").ifBlank { "TEST" }}\""
         )
+
+        // Mixpanel project token (from local.properties / Gradle properties)
+        buildConfigField(
+            "String",
+            "MIXPANEL_TOKEN",
+            "\"${supabaseProperty("MIXPANEL_TOKEN")}\""
+        )
+
+        // Meta App Events credentials (placeholders until real values are supplied)
+        val metaAppId = supabaseProperty("META_APP_ID").ifBlank { "PLACEHOLDER_APP_ID" }
+        val metaClientToken = supabaseProperty("META_CLIENT_TOKEN").ifBlank { "PLACEHOLDER_CLIENT_TOKEN" }
+        buildConfigField("String", "META_APP_ID", "\"$metaAppId\"")
+        buildConfigField("String", "META_CLIENT_TOKEN", "\"$metaClientToken\"")
     }
 
     buildTypes {
@@ -152,6 +165,12 @@ dependencies {
 
     // Cashfree Subscriptions Android SDK
     implementation(libs.cashfree.pg.api)
+
+    // Mixpanel — used only by MixpanelProvider (never from feature code)
+    implementation(libs.mixpanel.android)
+
+    // Meta App Events — used only by MetaProvider (never from feature code)
+    implementation(libs.facebook.core)
 
     // Extended Material icons for Premium UI
     implementation(libs.androidx.compose.material.icons.extended)

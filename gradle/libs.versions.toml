@@ -38,6 +38,12 @@ coroutines = "1.10.2"
 # Cashfree Subscriptions / PG Android SDK
 cashfree = "2.5.0"
 
+# Mixpanel Analytics
+mixpanel = "8.8.0"
+
+# Meta (Facebook) App Events — core SDK only
+facebook = "18.3.0"
+
 # Testing
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -103,6 +109,12 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 
 # Cashfree
 cashfree-pg-api = { group = "com.cashfree.pg", name = "api", version.ref = "cashfree" }
+
+# Mixpanel
+mixpanel-android = { group = "com.mixpanel.android", name = "mixpanel-android", version.ref = "mixpanel" }
+
+# Meta App Events (facebook-core only — no Login/Share UI SDKs)
+facebook-core = { group = "com.facebook.android", name = "facebook-core", version.ref = "facebook" }
 
 # Material icons (extended set for premium UI)
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
