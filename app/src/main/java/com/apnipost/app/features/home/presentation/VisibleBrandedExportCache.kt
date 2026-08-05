@@ -7,9 +7,11 @@ import com.apnipost.app.features.home.data.model.MediaType
 import com.apnipost.app.features.home.data.model.Post
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,6 +23,9 @@ private const val MaxCachedExports = 2
 /**
  * Temporary branded-export cache for the currently visible video/GIF (and at most
  * one neighbor). Reuses [exportBrandedMediaMp4]; never persists beyond cacheDir.
+ *
+ * Fingerprint uses stable identity fields only (no geometry floats) so layout
+ * remasures do not invalidate or cancel in-flight exports.
  */
 internal object VisibleBrandedExportCache {
     private data class Entry(
@@ -28,10 +33,37 @@ internal object VisibleBrandedExportCache {
         val file: File,
         val mutex: Mutex = Mutex(),
         @Volatile var ready: Boolean = false,
-        @Volatile var job: Job? = null,
+        @Volatile var inFlight: CompletableDeferred<File>? = null,
     )
 
     private val entries = ConcurrentHashMap<String, Entry>()
+
+    /** Survives Compose disposal so scroll-away does not abort exports. */
+    private val exportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Refcount: download/share readers must not lose their file to [trimTo]. */
+    private val pinnedPostIds = ConcurrentHashMap<String, Int>()
+
+    fun pin(postId: String) {
+        pinnedPostIds.merge(postId, 1) { a, b -> a + b }
+    }
+
+    fun unpin(postId: String) {
+        pinnedPostIds.compute(postId) { _, count ->
+            when {
+                count == null || count <= 1 -> null
+                else -> count - 1
+            }
+        }
+    }
+
+    /** Release a share pin after WhatsApp has had time to open the FileProvider URI. */
+    fun unpinLater(postId: String, delayMs: Long = 120_000L) {
+        exportScope.launch {
+            delay(delayMs)
+            unpin(postId)
+        }
+    }
 
     fun fingerprint(
         postId: String,
@@ -39,7 +71,6 @@ internal object VisibleBrandedExportCache {
         mediaType: String,
         displayName: String,
         profileKey: String,
-        geometry: PostTemplateGeometry,
     ): String {
         return listOf(
             postId,
@@ -47,14 +78,6 @@ internal object VisibleBrandedExportCache {
             mediaType.trim().lowercase(),
             displayName,
             profileKey,
-            geometry.heightFactor,
-            geometry.photoLeft,
-            geometry.photoTop,
-            geometry.photoSize,
-            geometry.nameCenterX,
-            geometry.nameBaselineY,
-            geometry.nameFontSize,
-            geometry.nameColorArgb,
         ).joinToString("|")
     }
 
@@ -80,8 +103,8 @@ internal object VisibleBrandedExportCache {
     }
 
     /**
-     * Returns cached export if ready, otherwise runs the existing branded export into
-     * the cache slot for [post.id].
+     * Returns cached export if ready, otherwise runs / joins the existing branded
+     * export for [post.id]. Geometry is used only for rendering, not identity.
      */
     suspend fun getOrExport(
         context: Context,
@@ -101,28 +124,66 @@ internal object VisibleBrandedExportCache {
             mediaType = mediaType,
             displayName = displayName,
             profileKey = profileKey,
-            geometry = geometry,
         )
         getReadyFile(post.id, fp)?.let { return it }
 
-        val entry = obtainEntry(context, post.id, fp)
-        return entry.mutex.withLock {
-            getReadyFile(post.id, fp)?.let { return@withLock it }
-            if (entry.fingerprint != fp) {
-                // Slot was retargeted; write into the latest entry for this post.
-                val latest = obtainEntry(context, post.id, fp)
-                return@withLock exportInto(latest, context, post, mediaType, profileImageModel, displayName, geometry)
+        val entry = ensureEntry(context, post.id, fp)
+
+        var becomeExporter = false
+        lateinit var deferred: CompletableDeferred<File>
+
+        entry.mutex.withLock {
+            getReadyFile(post.id, fp)?.let { return it }
+
+            val existing = entry.inFlight
+            if (existing != null && !existing.isCancelled) {
+                deferred = existing
+            } else {
+                deferred = CompletableDeferred()
+                entry.inFlight = deferred
+                becomeExporter = true
             }
-            exportInto(entry, context, post, mediaType, profileImageModel, displayName, geometry)
+        }
+
+        if (!becomeExporter) {
+            return deferred.await()
+        }
+
+        try {
+            val file = exportInto(
+                entry = entry,
+                context = context,
+                post = post,
+                mediaType = mediaType,
+                profileImageModel = profileImageModel,
+                displayName = displayName,
+                geometry = geometry,
+            )
+            deferred.complete(file)
+            return file
+        } catch (t: Throwable) {
+            deferred.completeExceptionally(t)
+            entry.mutex.withLock {
+                if (entry.inFlight === deferred) {
+                    entry.inFlight = null
+                }
+            }
+            throw t
+        } finally {
+            entry.mutex.withLock {
+                if (entry.inFlight === deferred && deferred.isCompleted) {
+                    entry.inFlight = null
+                }
+            }
         }
     }
 
     /**
-     * Prefetch branded export for a visible (or imminent) video/GIF post.
-     * Keeps at most [MaxCachedExports] files.
+     * Prefetch branded export for a visible (or Imminent) video/GIF post.
+     * Joins an in-flight export for the same fingerprint; does not cancel it.
+     * Uses a process-level scope so leaving composition does not abort work.
      */
     fun prefetch(
-        scope: CoroutineScope,
         context: Context,
         post: Post,
         profileImageModel: Any,
@@ -140,21 +201,19 @@ internal object VisibleBrandedExportCache {
             mediaType = mediaType,
             displayName = displayName,
             profileKey = profileKey,
-            geometry = geometry,
         )
         if (getReadyFile(post.id, fp) != null) {
-            trimTo(retainPostIds + post.id)
+            trimTo(context, retainPostIds + post.id)
             return
         }
 
-        val entry = obtainEntry(context, post.id, fp)
-        if (entry.job?.isActive == true && entry.fingerprint == fp) {
-            trimTo(retainPostIds + post.id)
+        val entry = ensureEntry(context, post.id, fp)
+        if (entry.inFlight != null && !entry.inFlight!!.isCancelled) {
+            trimTo(context, retainPostIds + post.id)
             return
         }
 
-        entry.job?.cancel()
-        entry.job = scope.launch(Dispatchers.IO) {
+        exportScope.launch {
             runCatching {
                 getOrExport(
                     context = context,
@@ -168,11 +227,7 @@ internal object VisibleBrandedExportCache {
                 Log.w(ExportCacheLogTag, "Prefetch failed for post=${post.id}", error)
             }
         }
-        trimTo(retainPostIds + post.id)
-    }
-
-    fun cancel(postId: String) {
-        entries[postId]?.job?.cancel()
+        trimTo(context, retainPostIds + post.id)
     }
 
     private suspend fun exportInto(
@@ -204,13 +259,18 @@ internal object VisibleBrandedExportCache {
         entry.file
     }
 
-    private fun obtainEntry(context: Context, postId: String, fingerprint: String): Entry {
+    /**
+     * Returns the entry for [fingerprint]. Cancels an in-flight export only when
+     * the identity fingerprint genuinely changes (e.g. profile/name/media).
+     */
+    private fun ensureEntry(context: Context, postId: String, fingerprint: String): Entry {
         val existing = entries[postId]
         if (existing != null && existing.fingerprint == fingerprint) {
             return existing
         }
-        existing?.job?.cancel()
-        if (existing != null && existing.fingerprint != fingerprint) {
+        if (existing != null) {
+            existing.inFlight?.cancel()
+            existing.inFlight = null
             existing.ready = false
             runCatching { existing.file.delete() }
         }
@@ -222,7 +282,7 @@ internal object VisibleBrandedExportCache {
     }
 
     private fun cacheDir(context: Context): File {
-        return File(context.cacheDir, "branded_export_cache").also { it.mkdirs() }
+        return File(context.applicationContext.cacheDir, "branded_export_cache").also { it.mkdirs() }
     }
 
     private fun cacheFile(context: Context, postId: String): File {
@@ -230,21 +290,27 @@ internal object VisibleBrandedExportCache {
         return File(cacheDir(context), "$safeId.mp4")
     }
 
-    private fun trimTo(retainPostIds: Set<String>) {
+    /**
+     * Drops idle entries outside [retainPostIds]. Never cancels or deletes an
+     * export that is still in flight.
+     */
+    private fun trimTo(context: Context, retainPostIds: Set<String>) {
         val keep = retainPostIds.take(MaxCachedExports).toSet()
         val victims = entries.keys.filterNot { it in keep }
         for (id in victims) {
-            val removed = entries.remove(id) ?: continue
-            removed.job?.cancel()
+            if (pinnedPostIds.containsKey(id)) continue
+            val removed = entries[id] ?: continue
+            val active = removed.inFlight?.takeIf { !it.isCompleted && !it.isCancelled }
+            if (active != null) continue
+            entries.remove(id, removed)
+            removed.inFlight = null
             runCatching { removed.file.delete() }
         }
-        // If still over capacity, drop oldest non-retained insertion order.
-        if (entries.size > MaxCachedExports) {
-            val overflow = entries.keys.filterNot { it in keep }.take(entries.size - MaxCachedExports)
-            for (id in overflow) {
-                val removed = entries.remove(id) ?: continue
-                removed.job?.cancel()
-                runCatching { removed.file.delete() }
+        // Reclaim orphan files from previous process sessions.
+        val knownNames = entries.values.map { it.file.name }.toSet()
+        cacheDir(context).listFiles()?.forEach { file ->
+            if (file.isFile && file.name !in knownNames) {
+                runCatching { file.delete() }
             }
         }
     }

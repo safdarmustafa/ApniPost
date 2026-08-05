@@ -309,19 +309,24 @@ fun HomeScreen(
                                 localPhotoUri = selectedUserPhotoUri,
                                 sessionProfilePhotoUri = sessionProfilePhotoUri,
                             )
-                            val exported = VisibleBrandedExportCache.getOrExport(
-                                context = context,
-                                post = post,
-                                profileImageModel = profileModel,
-                                displayName = resolvedDisplayName,
-                                profileKey = profileKey,
-                                geometry = measuredGeometry,
-                            )
-                            saveExportedMp4ToGallery(
-                                context = context,
-                                sourceFile = exported,
-                                displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
-                            )
+                            VisibleBrandedExportCache.pin(post.id)
+                            try {
+                                val exported = VisibleBrandedExportCache.getOrExport(
+                                    context = context,
+                                    post = post,
+                                    profileImageModel = profileModel,
+                                    displayName = resolvedDisplayName,
+                                    profileKey = profileKey,
+                                    geometry = measuredGeometry,
+                                )
+                                saveExportedMp4ToGallery(
+                                    context = context,
+                                    sourceFile = exported,
+                                    displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
+                                )
+                            } finally {
+                                VisibleBrandedExportCache.unpin(post.id)
+                            }
                         }
                         else -> {
                             val bitmap = renderPostTemplateBitmap(
@@ -344,7 +349,11 @@ fun HomeScreen(
                 }.isSuccess
             }
             val message = if (success) {
-                context.getString(R.string.home_download_success)
+                when (mediaType) {
+                    MediaType.VIDEO -> context.getString(R.string.home_download_success_video)
+                    MediaType.GIF -> context.getString(R.string.home_download_success_gif)
+                    else -> context.getString(R.string.home_download_success_image)
+                }
             } else {
                 context.getString(R.string.home_download_failed)
             }
@@ -390,19 +399,24 @@ fun HomeScreen(
                                 localPhotoUri = selectedUserPhotoUri,
                                 sessionProfilePhotoUri = sessionProfilePhotoUri,
                             )
-                            val exported = VisibleBrandedExportCache.getOrExport(
-                                context = context,
-                                post = post,
-                                profileImageModel = profileModel,
-                                displayName = resolvedDisplayName,
-                                profileKey = profileKey,
-                                geometry = measuredGeometry,
-                            )
-                            cacheExportedMp4ForShare(
-                                context = context,
-                                sourceFile = exported,
-                                fileBaseName = "whatsapp_share_${post.id}",
-                            )
+                            VisibleBrandedExportCache.pin(post.id)
+                            try {
+                                val exported = VisibleBrandedExportCache.getOrExport(
+                                    context = context,
+                                    post = post,
+                                    profileImageModel = profileModel,
+                                    displayName = resolvedDisplayName,
+                                    profileKey = profileKey,
+                                    geometry = measuredGeometry,
+                                )
+                                // Reuse branded cache file directly — no extra copy.
+                                // Delayed unpin keeps the file readable for WhatsApp.
+                                VisibleBrandedExportCache.unpinLater(post.id)
+                                fileProviderUriForMp4(context, exported)
+                            } catch (t: Throwable) {
+                                VisibleBrandedExportCache.unpin(post.id)
+                                throw t
+                            }
                         }
                         else -> {
                             val bitmap = renderPostTemplateBitmap(
@@ -954,7 +968,6 @@ private fun PostFeedItem(
     // exported image matches this preview exactly.
     var templateGeometry by remember { mutableStateOf<PostTemplateGeometry?>(null) }
     val context = LocalContext.current
-    val prefetchScope = rememberCoroutineScope()
     val profileModel: Any = localPhotoUri
         ?: sessionProfilePhotoUri
         ?: R.drawable.profile_dummy
@@ -979,7 +992,6 @@ private fun PostFeedItem(
         val mediaType = post.mediaType.trim().lowercase()
         if (mediaType == MediaType.VIDEO || mediaType == MediaType.GIF) {
             VisibleBrandedExportCache.prefetch(
-                scope = prefetchScope,
                 context = context,
                 post = post,
                 profileImageModel = profileModel,
@@ -994,7 +1006,6 @@ private fun PostFeedItem(
             val nextType = next.mediaType.trim().lowercase()
             if (nextType == MediaType.VIDEO || nextType == MediaType.GIF) {
                 VisibleBrandedExportCache.prefetch(
-                    scope = prefetchScope,
                     context = context,
                     post = next,
                     profileImageModel = profileModel,

@@ -27,8 +27,6 @@ import com.apnipost.app.features.home.data.model.MediaType
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -115,32 +113,40 @@ private suspend fun exportVideoWithTemplateOverlay(
     workDir: File,
     outputFile: File,
 ) {
-    val sourceFile = File(workDir, "source.mp4")
-    downloadUrlToFile(mediaUrl, sourceFile)
+    // Reuse persisted local source when present; download only if missing/corrupt.
+    val sourceFile = LocalSourceMediaCache.getOrFetch(
+        context = appContext,
+        mediaUrl = mediaUrl,
+        extension = "mp4",
+    )
+    LocalSourceMediaCache.pin(mediaUrl)
+    try {
+        val bitmapOverlay: TextureOverlay = BitmapOverlay.createStaticBitmapOverlay(
+            overlay,
+            StaticOverlaySettings.Builder()
+                .setScale(/* scaleX = */ 1f, /* scaleY = */ 1f)
+                .build(),
+        )
+        val overlayEffect = OverlayEffect(listOf(bitmapOverlay))
+        val presentation = Presentation.createForWidthAndHeight(
+            outputWidth,
+            outputHeight,
+            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+        )
+        val edited = EditedMediaItem.Builder(MediaItem.fromUri(sourceFile.toUri()))
+            .setEffects(Effects(/* audioProcessors = */ emptyList(), listOf(presentation, overlayEffect)))
+            .build()
 
-    val bitmapOverlay: TextureOverlay = BitmapOverlay.createStaticBitmapOverlay(
-        overlay,
-        StaticOverlaySettings.Builder()
-            .setScale(/* scaleX = */ 1f, /* scaleY = */ 1f)
-            .build(),
-    )
-    val overlayEffect = OverlayEffect(listOf(bitmapOverlay))
-    val presentation = Presentation.createForWidthAndHeight(
-        outputWidth,
-        outputHeight,
-        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-    )
-    val edited = EditedMediaItem.Builder(MediaItem.fromUri(sourceFile.toUri()))
-        .setEffects(Effects(/* audioProcessors = */ emptyList(), listOf(presentation, overlayEffect)))
-        .build()
-
-    runTransformer(
-        appContext = appContext,
-        composition = Composition.Builder(
-            EditedMediaItemSequence.Builder(edited).build(),
-        ).build(),
-        outputFile = outputFile,
-    )
+        runTransformer(
+            appContext = appContext,
+            composition = Composition.Builder(
+                EditedMediaItemSequence.Builder(edited).build(),
+            ).build(),
+            outputFile = outputFile,
+        )
+    } finally {
+        LocalSourceMediaCache.unpin(mediaUrl)
+    }
 }
 
 @OptIn(UnstableApi::class)
@@ -153,9 +159,37 @@ private suspend fun exportGifWithTemplateOverlay(
     workDir: File,
     outputFile: File,
 ) {
-    val sourceFile = File(workDir, "source.gif")
-    downloadUrlToFile(mediaUrl, sourceFile)
+    val sourceFile = LocalSourceMediaCache.getOrFetch(
+        context = appContext,
+        mediaUrl = mediaUrl,
+        extension = "gif",
+    )
+    LocalSourceMediaCache.pin(mediaUrl)
+    try {
+        exportGifFramesWithOverlay(
+            appContext = appContext,
+            sourceFile = sourceFile,
+            overlay = overlay,
+            outputWidth = outputWidth,
+            outputHeight = outputHeight,
+            workDir = workDir,
+            outputFile = outputFile,
+        )
+    } finally {
+        LocalSourceMediaCache.unpin(mediaUrl)
+    }
+}
 
+@OptIn(UnstableApi::class)
+private suspend fun exportGifFramesWithOverlay(
+    appContext: Context,
+    sourceFile: File,
+    overlay: Bitmap,
+    outputWidth: Int,
+    outputHeight: Int,
+    workDir: File,
+    outputFile: File,
+) {
     val movie = FileInputStream(sourceFile).use { input ->
         Movie.decodeStream(input)
     } ?: error("Unable to decode GIF")
@@ -263,27 +297,5 @@ private suspend fun runTransformer(
             }
             transformer.start(composition, outputFile.absolutePath)
         }
-    }
-}
-
-internal fun downloadUrlToFile(mediaUrl: String, destination: File) {
-    val connection = (URL(mediaUrl).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 20_000
-        readTimeout = 60_000
-        instanceFollowRedirects = true
-        requestMethod = "GET"
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) {
-            error("Media download failed HTTP $code")
-        }
-        connection.inputStream.use { input ->
-            FileOutputStream(destination).use { output ->
-                input.copyTo(output)
-            }
-        }
-    } finally {
-        connection.disconnect()
     }
 }

@@ -61,6 +61,22 @@ internal fun saveExportedMp4ToGallery(
 }
 
 /**
+ * Shares an already-exported branded MP4 via FileProvider without copying.
+ * [sourceFile] must live under the app cache tree (see [file_paths]).
+ */
+internal fun fileProviderUriForMp4(
+    context: Context,
+    sourceFile: File,
+): Pair<Uri, String> {
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        sourceFile,
+    )
+    return uri to "video/mp4"
+}
+
+/**
  * Copies a branded export into cache and returns a shareable FileProvider Uri.
  */
 internal fun cacheExportedMp4ForShare(
@@ -70,10 +86,5 @@ internal fun cacheExportedMp4ForShare(
 ): Pair<Uri, String> {
     val file = File(context.cacheDir, "$fileBaseName.mp4")
     sourceFile.copyTo(file, overwrite = true)
-    val uri = FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.fileprovider",
-        file,
-    )
-    return uri to "video/mp4"
+    return fileProviderUriForMp4(context, file)
 }

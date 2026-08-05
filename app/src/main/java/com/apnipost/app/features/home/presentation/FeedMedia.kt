@@ -119,7 +119,7 @@ fun FeedVideoPlayer(
                 BufferForPlaybackAfterRebufferMs,
             )
             .build()
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context.applicationContext)
             .setLoadControl(loadControl)
             .build()
             .apply {
@@ -128,6 +128,17 @@ fun FeedVideoPlayer(
                 playWhenReady = false
                 prepare()
             }
+    }
+
+    // Warm local source cache for branded export — does not change ExoPlayer URI.
+    LaunchedEffect(mediaUrl) {
+        runCatching {
+            LocalSourceMediaCache.getOrFetch(
+                context = context.applicationContext,
+                mediaUrl = mediaUrl,
+                extension = "mp4",
+            )
+        }
     }
 
     // Keep preparing/buffering when nearly on-screen; autoplay only when active.
@@ -222,6 +233,9 @@ fun FeedVideoPlayer(
                     playerView.player = exoPlayer
                 }
             },
+            onRelease = { playerView ->
+                playerView.player = null
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds(),
@@ -248,6 +262,17 @@ fun FeedGifMedia(
                 }
             }
             .build()
+    }
+
+    // Warm local source for branded export; Coil display path unchanged.
+    LaunchedEffect(mediaUrl) {
+        runCatching {
+            LocalSourceMediaCache.getOrFetch(
+                context = context.applicationContext,
+                mediaUrl = mediaUrl,
+                extension = "gif",
+            )
+        }
     }
 
     DisposableEffect(imageLoader) {

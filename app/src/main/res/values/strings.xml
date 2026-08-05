@@ -32,6 +32,9 @@
     <string name="home_take_photo">📷 Take Photo</string>
     <string name="home_choose_from_library">🖼 Choose from Library</string>
     <string name="home_download_success">Image saved to gallery</string>
+    <string name="home_download_success_image">Image saved to gallery</string>
+    <string name="home_download_success_video">Video saved to gallery</string>
+    <string name="home_download_success_gif">GIF saved to gallery</string>
     <string name="home_download_failed">Failed to save image</string>
     <string name="home_whatsapp_not_installed">WhatsApp is not installed.</string>
     <string name="profile_title">Profile</string>
