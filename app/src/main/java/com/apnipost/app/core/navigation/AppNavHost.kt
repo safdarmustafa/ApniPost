@@ -135,12 +135,12 @@ fun AppNavHost() {
             ) {
                 when {
                     uiState.navigateToHome -> {
-                        viewModel.consumeNavigation()
                         navigateAfterPremiumCheck(
                             navController = navController,
                             sessionManager = sessionManager,
                             popUpToRoute = Screen.Login.route,
                         )
+                        viewModel.consumeNavigation()
                     }
                     uiState.navigateToProfileSetup && uiState.normalizedPhone.isNotBlank() -> {
                         navController.navigate(
@@ -179,18 +179,19 @@ fun AppNavHost() {
                 factory = ProfileSetupViewModel.Factory(
                     phoneNumber = phoneNumber,
                     sessionManager = sessionManager,
+                    appContext = appContext,
                 ),
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             LaunchedEffect(uiState.isSuccess) {
                 if (uiState.isSuccess) {
-                    viewModel.consumeSuccess()
                     navigateAfterPremiumCheck(
                         navController = navController,
                         sessionManager = sessionManager,
                         popUpToRoute = Screen.ProfileSetup.route,
                     )
+                    viewModel.consumeSuccess()
                 }
             }
 

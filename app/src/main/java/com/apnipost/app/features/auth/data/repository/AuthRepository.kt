@@ -42,10 +42,28 @@ private object ReviewerTestAccount {
     /** Flip to false or remove this object after review. */
     const val ENABLED = true
 
-    fun matchesPhone(phone: String): Boolean = ENABLED && phone == PHONE
+    fun matchesPhone(phone: String): Boolean {
+        if (!ENABLED) return false
+        return normalizeDevPhone(phone) == PHONE
+    }
 
     fun matchesCredentials(phone: String, otp: String): Boolean =
-        matchesPhone(phone) && otp == OTP
+        matchesPhone(phone) && otp.trim() == OTP
+
+    /**
+     * Same rules as AuthViewModel.normalizeIndianPhone / Edge validateIndianPhone
+     * so +91 / spacing variants still hit the reviewer bypass.
+     */
+    private fun normalizeDevPhone(input: String): String? {
+        var digits = input.trim().replace(Regex("[\\s-]"), "")
+        when {
+            digits.startsWith("+91") -> digits = digits.drop(3)
+            digits.startsWith("91") && digits.length == 12 -> digits = digits.drop(2)
+            digits.startsWith("0") && digits.length == 11 -> digits = digits.drop(1)
+        }
+        val indianMobile = Regex("^[6-9]\\d{9}$")
+        return if (indianMobile.matches(digits)) digits else null
+    }
 }
 
 /**
@@ -295,7 +313,17 @@ class AuthRepository(
     }
 
     private fun AuthApiEnvelope.userMessage(): String {
-        return message.ifBlank { error?.details?.ifBlank { null } ?: "Something went wrong." }
+        val details = error?.details?.trim().orEmpty()
+        val code = error?.code?.trim().orEmpty()
+        if (code == "BAD_REQUEST" && details.isNotEmpty()) {
+            // Surface the specific Edge Function reason (e.g. user already exists).
+            android.util.Log.d(
+                "AuthRepository",
+                "BAD_REQUEST details=$details message=$message",
+            )
+            return details
+        }
+        return message.ifBlank { details.ifBlank { "Something went wrong." } }
     }
 
     companion object {
