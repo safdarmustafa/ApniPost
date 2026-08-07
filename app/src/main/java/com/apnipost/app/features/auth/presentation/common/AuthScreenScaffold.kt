@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +41,7 @@ internal val AuthContentMaxWidth = 420.dp
 fun AuthScreenScaffold(
     onLanguageClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showLanguageChip: Boolean = true,
     bottomSheetContent: @Composable ColumnScope.() -> Unit,
 ) {
     Box(
@@ -54,6 +56,7 @@ fun AuthScreenScaffold(
         Column(modifier = Modifier.fillMaxSize()) {
             AuthHeroSection(
                 onLanguageClick = onLanguageClick,
+                showLanguageChip = showLanguageChip,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -77,6 +80,7 @@ private fun AuthBottomSheet(
             .clip(RoundedCornerShape(topStart = AuthSheetTopRadius, topEnd = AuthSheetTopRadius))
             .background(AuthSheet)
             .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = AuthHorizontalPadding)
             .padding(top = 28.dp, bottom = 20.dp),

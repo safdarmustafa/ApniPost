@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,12 +62,12 @@ fun LoginScreen(
     errorMessage: String? = null,
     countryCode: String = "+91",
     onCountryCodeClick: () -> Unit = {},
-    onLanguageClick: () -> Unit = {},
     onTermsClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
 ) {
     AuthScreenScaffold(
-        onLanguageClick = onLanguageClick,
+        onLanguageClick = {},
+        showLanguageChip = false,
         modifier = modifier,
     ) {
         AuthLogo()
@@ -96,7 +97,7 @@ fun LoginScreen(
             Text(
                 text = errorMessage,
                 color = ColorError,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -137,6 +138,7 @@ private fun PhoneNumberField(
     enabled: Boolean = true,
 ) {
     val resolvedPlaceholder = placeholder ?: stringResource(R.string.login_phone_placeholder)
+    val keyboardController = LocalSoftwareKeyboardController.current
     val borderColor = when {
         isError -> ColorError
         else -> AuthOtpBorder
@@ -165,7 +167,14 @@ private fun PhoneNumberField(
 
         BasicTextField(
             value = phoneNumber,
-            onValueChange = onPhoneNumberChange,
+            onValueChange = { value ->
+                onPhoneNumberChange(value)
+                // Hide keyboard at 10 digits; keep focus — no auto-submit.
+                val digits = value.filter { it.isDigit() }.take(10)
+                if (digits.length == 10) {
+                    keyboardController?.hide()
+                }
+            },
             modifier = Modifier
                 .weight(1f)
                 .height(FieldHeight)
@@ -186,7 +195,7 @@ private fun PhoneNumberField(
                         Text(
                             text = resolvedPlaceholder,
                             color = AuthTextMuted,
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                         )
                     }
                     innerTextField()

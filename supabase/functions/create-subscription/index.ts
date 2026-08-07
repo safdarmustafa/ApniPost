@@ -171,6 +171,9 @@ async function createCashfreeSubscription(params: {
         authorization_amount: params.authorizationAmount,
         authorization_amount_refund: false,
       },
+      subscription_meta: {
+        return_url: "apnipost://subscription/success",
+      },
       subscription_first_charge_time: firstChargeTime,
     },
     {

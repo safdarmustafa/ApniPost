@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.apnipost.app.R
+import com.apnipost.app.core.image.rememberImageSelectionLauncher
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.core.theme.AuthGradientBottom
 import com.apnipost.app.core.theme.AuthGradientTop
@@ -61,6 +63,7 @@ private val ColorError = Color(0xFFD32F2F)
 
 /**
  * Stateless Profile Setup UI.
+ * Choose Photo uses the shared gallery → crop → optimize pipeline (same as Edit Profile).
  */
 @Composable
 fun ProfileSetupScreen(
@@ -69,12 +72,16 @@ fun ProfileSetupScreen(
     isContinueEnabled: Boolean,
     showNameError: Boolean,
     onNameChange: (String) -> Unit,
-    onChoosePhotoClick: () -> Unit,
+    onPhotoSelected: (Uri?) -> Unit,
     onContinueClick: () -> Unit,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
     errorMessage: String? = null,
 ) {
+    val imagePickerCrop = rememberImageSelectionLauncher(
+        onImageReady = { readyUri -> onPhotoSelected(readyUri) },
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -85,6 +92,7 @@ fun ProfileSetupScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 24.dp)
                 .widthIn(max = ContentMaxWidth)
                 .align(Alignment.TopCenter)
@@ -107,7 +115,7 @@ fun ProfileSetupScreen(
             Text(
                 text = stringResource(R.string.profile_setup_subtitle),
                 color = AuthTextMuted,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -122,7 +130,9 @@ fun ProfileSetupScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedButton(
-                onClick = onChoosePhotoClick,
+                onClick = {
+                    if (!isLoading) imagePickerCrop.launchGallery()
+                },
                 enabled = !isLoading,
                 shape = RoundedCornerShape(ButtonCornerRadius),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -173,7 +183,7 @@ fun ProfileSetupScreen(
                 Text(
                     text = errorMessage,
                     color = ColorError,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -264,7 +274,7 @@ private fun ProfileSetupScreenPreview() {
             isContinueEnabled = true,
             showNameError = false,
             onNameChange = {},
-            onChoosePhotoClick = {},
+            onPhotoSelected = {},
             onContinueClick = {},
         )
     }
@@ -280,7 +290,7 @@ private fun ProfileSetupScreenEmptyPreview() {
             isContinueEnabled = false,
             showNameError = true,
             onNameChange = {},
-            onChoosePhotoClick = {},
+            onPhotoSelected = {},
             onContinueClick = {},
         )
     }

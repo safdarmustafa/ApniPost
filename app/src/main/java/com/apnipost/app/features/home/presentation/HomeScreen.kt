@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -749,7 +751,6 @@ private fun HomeTopBar(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategorySection(
     categories: List<Category>,
@@ -759,24 +760,30 @@ private fun CategorySection(
     modifier: Modifier = Modifier,
 ) {
     val isMoreSelected = selectedCategory != null && !selectedCategory.showOnHome
-    FlowRow(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    LazyRow(
+        modifier = modifier.padding(vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
-        verticalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        categories.forEach { category ->
+        items(
+            items = categories,
+            key = { it.id },
+        ) { category ->
             HomeCategoryChip(
                 label = category.name,
                 selected = category.id == selectedCategory?.id,
                 onClick = { onCategoryClick(category) },
             )
         }
-        HomeCategoryChip(
-            label = "More",
-            selected = isMoreSelected,
-            onClick = onMoreClick,
-            showDropdownArrow = true,
-        )
+        item(key = "more") {
+            HomeCategoryChip(
+                label = "More",
+                selected = isMoreSelected,
+                onClick = onMoreClick,
+                showDropdownArrow = true,
+            )
+        }
     }
 }
 
@@ -1149,6 +1156,7 @@ private fun PostFeedItem(
                         text = stringResource(R.string.home_whatsapp_share),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Button(
@@ -1172,6 +1180,7 @@ private fun PostFeedItem(
                         text = stringResource(R.string.home_download),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

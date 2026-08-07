@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -69,12 +70,12 @@ fun OtpScreen(
     errorMessage: String? = null,
     resendSecondsRemaining: Int = 0,
     onResendClick: () -> Unit = {},
-    onLanguageClick: () -> Unit = {},
     onTermsClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
 ) {
     AuthScreenScaffold(
-        onLanguageClick = onLanguageClick,
+        onLanguageClick = {},
+        showLanguageChip = false,
         modifier = modifier,
     ) {
         AuthLogo()
@@ -103,7 +104,7 @@ fun OtpScreen(
             Text(
                 text = errorMessage,
                 color = ColorError,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -215,11 +216,16 @@ private fun OtpCodeField(
     otpLength: Int = 6,
     enabled: Boolean = true,
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
     BasicTextField(
         value = otp,
         onValueChange = { value ->
             val filtered = value.filter { it.isDigit() }.take(otpLength)
             onOtpChange(filtered)
+            // Hide keyboard at 6 digits — user must still press Verify.
+            if (filtered.length == otpLength) {
+                keyboardController?.hide()
+            }
         },
         modifier = modifier,
         enabled = enabled,

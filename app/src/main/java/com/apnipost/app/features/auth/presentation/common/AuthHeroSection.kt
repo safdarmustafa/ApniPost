@@ -2,6 +2,7 @@ package com.apnipost.app.features.auth.presentation.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,45 +26,62 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apnipost.app.R
+
+private val AuthFeatureCardMaxSide = 220.dp
 
 @Composable
 fun AuthHeroSection(
     onLanguageClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showLanguageChip: Boolean = true,
 ) {
     Box(modifier = modifier.statusBarsPadding()) {
-        LanguageChip(
-            onClick = onLanguageClick,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 16.dp, top = 8.dp),
-        )
+        if (showLanguageChip) {
+            LanguageChip(
+                onClick = onLanguageClick,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 16.dp, top = 8.dp),
+            )
+        }
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = AuthHorizontalPadding),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(modifier = Modifier.weight(0.35f))
-
-            AuthFeatureCard()
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = stringResource(R.string.auth_tagline),
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.4.sp,
-                textAlign = TextAlign.Center,
+            // Shrink only when the hero area is too short/narrow (keyboard / short phones).
+            val cardSide = minOf(
+                AuthFeatureCardMaxSide,
+                maxWidth,
+                maxHeight * 0.55f,
             )
 
-            Spacer(modifier = Modifier.weight(0.25f))
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(modifier = Modifier.weight(0.35f))
+
+                AuthFeatureCard(side = cardSide)
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = stringResource(R.string.auth_tagline),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.4.sp,
+                    textAlign = TextAlign.Center,
+                )
+
+                Spacer(modifier = Modifier.weight(0.25f))
+            }
         }
     }
 }
@@ -73,8 +91,14 @@ fun AuthHeroSection(
  */
 @Composable
 private fun AuthFeatureCard(
+    side: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val scale = (side / AuthFeatureCardMaxSide).coerceIn(0.55f, 1f)
+    val photoCircle = 100.dp * scale
+    val photoIcon = 28.dp * scale
+    val nameGap = 12.dp * scale
+
     Box(
         modifier = modifier
             .shadow(
@@ -83,7 +107,7 @@ private fun AuthFeatureCard(
                 ambientColor = Color.White.copy(alpha = 0.45f),
                 spotColor = Color.White.copy(alpha = 0.45f),
             )
-            .size(width = 220.dp, height = 220.dp)
+            .size(side)
             .clip(RoundedCornerShape(20.dp))
             .background(
                 brush = Brush.verticalGradient(
@@ -99,7 +123,7 @@ private fun AuthFeatureCard(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(100.dp)
+                    .size(photoCircle)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
@@ -109,7 +133,7 @@ private fun AuthFeatureCard(
                         imageVector = Icons.Default.Person,
                         contentDescription = null,
                         tint = Color(0xFF90A4AE),
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(photoIcon),
                     )
                     Text(
                         text = stringResource(R.string.auth_your_photo),
@@ -120,7 +144,7 @@ private fun AuthFeatureCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(nameGap))
 
             Box(
                 modifier = Modifier
@@ -131,7 +155,7 @@ private fun AuthFeatureCard(
                 Text(
                     text = stringResource(R.string.auth_your_name),
                     color = Color(0xFF90A4AE),
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                 )
             }
         }

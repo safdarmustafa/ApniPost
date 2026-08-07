@@ -60,7 +60,10 @@ class MetaProvider : AnalyticsProvider {
         when (event) {
             is AnalyticsEvent.LoginSuccess -> {
                 // Meta Standard Event: Login
-                appEvents.logEvent(META_EVENT_LOGIN)
+                try {
+                    appEvents.logEvent(META_EVENT_LOGIN)
+                } catch (_: Exception) {
+                }
             }
             is AnalyticsEvent.PostViewed -> {
                 val params = Bundle().apply {
@@ -68,28 +71,37 @@ class MetaProvider : AnalyticsProvider {
                     putString(AppEventsConstants.EVENT_PARAM_CONTENT_TYPE, event.mediaType)
                     putString(META_PARAM_CATEGORY, event.category)
                 }
-                appEvents.logEvent(AppEventsConstants.EVENT_NAME_VIEWED_CONTENT, params)
+                try {
+                    appEvents.logEvent(AppEventsConstants.EVENT_NAME_VIEWED_CONTENT, params)
+                } catch (_: Exception) {
+                }
             }
             is AnalyticsEvent.PaymentInitiated -> {
                 val params = Bundle().apply {
                     putString(AppEventsConstants.EVENT_PARAM_CURRENCY, META_CURRENCY_INR)
                 }
-                appEvents.logEvent(
-                    AppEventsConstants.EVENT_NAME_INITIATED_CHECKOUT,
-                    DEFAULT_CHECKOUT_VALUE,
-                    params,
-                )
+                try {
+                    appEvents.logEvent(
+                        AppEventsConstants.EVENT_NAME_INITIATED_CHECKOUT,
+                        DEFAULT_CHECKOUT_VALUE,
+                        params,
+                    )
+                } catch (_: Exception) {
+                }
             }
             is AnalyticsEvent.PaymentSuccess -> {
                 val params = Bundle().apply {
                     putString(AppEventsConstants.EVENT_PARAM_CURRENCY, META_CURRENCY_INR)
                 }
                 // Prefer dedicated purchase API (Meta Standard Event: Purchase)
-                appEvents.logPurchase(
-                    BigDecimal.valueOf(event.amount),
-                    Currency.getInstance(META_CURRENCY_INR),
-                    params,
-                )
+                try {
+                    appEvents.logPurchase(
+                        BigDecimal.valueOf(event.amount),
+                        Currency.getInstance(META_CURRENCY_INR),
+                        params,
+                    )
+                } catch (_: Exception) {
+                }
             }
             // Mixpanel-only — intentionally not forwarded to Meta
             is AnalyticsEvent.AppOpen,

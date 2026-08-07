@@ -1,10 +1,8 @@
 package com.apnipost.app.core.navigation
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -105,7 +103,6 @@ fun AppNavHost() {
                 isContinueEnabled = uiState.isPhoneValid && !uiState.isLoading,
                 isLoading = uiState.isLoading,
                 errorMessage = uiState.errorMessage.ifBlank { null },
-                onLanguageClick = {},
                 onTermsClick = { openWebsiteUrl(context, AppUrls.TERMS) },
                 onPrivacyPolicyClick = { openWebsiteUrl(context, AppUrls.PRIVACY) },
                 onCountryCodeClick = {},
@@ -162,7 +159,6 @@ fun AppNavHost() {
                 errorMessage = uiState.errorMessage.ifBlank { null },
                 resendSecondsRemaining = uiState.resendSecondsRemaining,
                 onResendClick = viewModel::resendOtp,
-                onLanguageClick = {},
                 onTermsClick = { openWebsiteUrl(context, AppUrls.TERMS) },
                 onPrivacyPolicyClick = { openWebsiteUrl(context, AppUrls.PRIVACY) },
             )
@@ -195,12 +191,6 @@ fun AppNavHost() {
                 }
             }
 
-            val galleryPickerLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.PickVisualMedia(),
-            ) { uri ->
-                viewModel.onPhotoSelected(uri)
-            }
-
             ProfileSetupScreen(
                 name = uiState.name,
                 photoUri = uiState.photoUri,
@@ -209,13 +199,7 @@ fun AppNavHost() {
                 isLoading = uiState.isLoading,
                 errorMessage = uiState.errorMessage.ifBlank { null },
                 onNameChange = viewModel::onNameChange,
-                onChoosePhotoClick = {
-                    galleryPickerLauncher.launch(
-                        PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
-                },
+                onPhotoSelected = viewModel::onPhotoSelected,
                 onContinueClick = viewModel::onContinue,
             )
         }
@@ -312,6 +296,29 @@ fun AppNavHost() {
             val onAboutAppClick = remember(navController) {
                 { navController.navigate(Screen.About.route) }
             }
+            val onShareAppClick = remember(context) {
+                {
+                    val shareUrl = AppUrls.PLAY_STORE.ifBlank { AppUrls.WEBSITE }
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareUrl)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(sendIntent, null),
+                    )
+                }
+            }
+            // Temporary: open website delete-account page until in-app delete exists.
+            val onDeleteAccountClick = remember(context) {
+                {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse(AppUrls.DELETE_ACCOUNT),
+                        ),
+                    )
+                }
+            }
             val onPrivacyPolicyClick = remember(context) {
                 { openWebsiteUrl(context, AppUrls.PRIVACY) }
             }
@@ -400,12 +407,14 @@ fun AppNavHost() {
                 onEditProfileClick = onEditProfileClick,
                 onGoPremiumClick = onGoPremiumClick,
                 onCancelAutoRenewalClick = onCancelAutoRenewalClick,
+                onShareAppClick = onShareAppClick,
                 onAboutAppClick = onAboutAppClick,
                 onPrivacyPolicyClick = onPrivacyPolicyClick,
                 onTermsClick = onTermsClick,
                 onRefundClick = onRefundClick,
                 onSupportClick = onSupportClick,
                 onLogoutClick = onLogoutClick,
+                onDeleteAccountClick = onDeleteAccountClick,
             )
         }
 

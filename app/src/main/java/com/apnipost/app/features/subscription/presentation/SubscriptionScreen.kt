@@ -21,6 +21,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -425,9 +427,14 @@ private fun MonthlyPlanCard() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlanChipRow() {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         PlanChip(text = stringResource(R.string.subscription_cancel_anytime))
         PlanChip(text = stringResource(R.string.subscription_auto_renewal))
     }
@@ -524,7 +531,10 @@ private fun TrustSection() {
 
 @Composable
 private fun TrustRow(icon: ImageVector, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -532,13 +542,20 @@ private fun TrustRow(icon: ImageVector, text: String) {
             modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(10.dp))
-        Text(text = text, color = PremiumMuted, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(
+            text = text,
+            color = PremiumMuted,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
 private fun StatusBanner(message: String, isError: Boolean) {
     Surface(
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = if (isError) Color(0xFFFFF1F1) else Color(0xFFEEF8F2),
     ) {
@@ -546,7 +563,9 @@ private fun StatusBanner(message: String, isError: Boolean) {
             text = message,
             color = if (isError) Color(0xFFB42318) else PremiumSuccess,
             fontSize = 13.sp,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         )
     }
 }

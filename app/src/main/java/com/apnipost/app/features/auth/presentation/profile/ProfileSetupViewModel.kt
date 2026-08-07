@@ -7,7 +7,6 @@ import androidx.core.net.toFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.apnipost.app.core.image.optimizer.ImageOptimizer
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.features.auth.data.remote.AuthUserDto
 import com.apnipost.app.features.auth.data.remote.toUserSession
@@ -44,8 +43,6 @@ class ProfileSetupViewModel(
     private val repository: AuthRepository = AuthRepository(),
     private val sessionManager: SessionManager,
 ) : ViewModel() {
-
-    private val imageOptimizer = ImageOptimizer(appContext)
 
     private val _uiState = MutableStateFlow(ProfileSetupUiState(phoneNumber = phoneNumber))
     val uiState: StateFlow<ProfileSetupUiState> = _uiState.asStateFlow()
@@ -157,9 +154,16 @@ class ProfileSetupViewModel(
 
         val photoUrl = uploadSelectedPhoto(phone, selectedPhotoUri)
         if (photoUrl == null) {
-            // Profile exists; still proceed so user is not stuck without an account.
-            sessionManager.saveSession(createdUser.toUserSession())
-            markSuccess()
+            // Stay on Profile Setup; do not navigate or pretend the photo saved.
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isSuccess = false,
+                    errorMessage = it.errorMessage.ifBlank {
+                        "Could not upload profile photo. Please try again."
+                    },
+                )
+            }
             return
         }
 
@@ -170,6 +174,7 @@ class ProfileSetupViewModel(
             }
             .onFailure { error ->
                 Log.e(TAG, "update-profile after upload failed: ${error.message}")
+                // Upload already succeeded — persist URL locally so Home/Profile show it.
                 sessionManager.saveSession(
                     createdUser.copy(profile_photo = photoUrl).toUserSession(),
                 )
@@ -199,6 +204,18 @@ class ProfileSetupViewModel(
         var profilePhotoUrl: String? = null
         if (selectedPhotoUri != null) {
             profilePhotoUrl = uploadSelectedPhoto(phone, selectedPhotoUri)
+            if (profilePhotoUrl == null) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isSuccess = false,
+                        errorMessage = it.errorMessage.ifBlank {
+                            "Could not upload profile photo. Please try again."
+                        },
+                    )
+                }
+                return
+            }
         }
 
         repository.updateProfile(
@@ -212,29 +229,36 @@ class ProfileSetupViewModel(
             }
             .onFailure { error ->
                 Log.e(TAG, "recovery update-profile failed: ${error.message}")
-                sessionManager.saveSession(existing.toUserSession())
-                markSuccess()
+                if (profilePhotoUrl != null) {
+                    sessionManager.saveSession(
+                        existing.copy(profile_photo = profilePhotoUrl).toUserSession(),
+                    )
+                    markSuccess()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isSuccess = false,
+                            errorMessage = error.toUserMessage(),
+                        )
+                    }
+                }
             }
     }
 
     /**
-     * Same pipeline intent as Edit Profile: local URI → JPEG bytes → upload-profile-photo → public URL.
-     * Uses [ImageOptimizer] so gallery HEIC/PNG picks become valid JPEGs for the Edge Function.
+     * Same as Edit Profile after shared crop/optimize: local URI → JPEG bytes →
+     * upload-profile-photo → public URL.
      */
     private suspend fun uploadSelectedPhoto(phone: String, selectedUri: Uri): String? {
-        val jpegBytes = withContext(Dispatchers.IO) {
-            runCatching {
-                val optimizedUri = imageOptimizer.optimize(selectedUri)
-                readUriBytes(optimizedUri)
-            }.getOrNull()
-        }
+        val jpegBytes = withContext(Dispatchers.IO) { readUriBytes(selectedUri) }
         if (jpegBytes == null || jpegBytes.isEmpty()) {
             _uiState.update {
                 it.copy(
                     errorMessage = "Could not read the selected image. Please try again.",
                 )
             }
-            Log.e(TAG, "Failed to read/optimize selected photo for upload")
+            Log.e(TAG, "Failed to read selected photo for upload")
             return null
         }
 

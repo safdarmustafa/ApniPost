@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,11 +75,13 @@ import com.apnipost.app.R
 import com.apnipost.app.core.image.rememberProfilePhotoModel
 import com.apnipost.app.core.theme.ApniPostTheme
 
-private val ProfileCardRadius = 20.dp
+private val ProfileCardRadius = 16.dp
 private val ProfileAccentBlue = Color(0xFF4A7DFF)
-private val ProfileAccentBlueSoft = Color(0xFF4A7DFF).copy(alpha = 0.12f)
+private val ProfileAccentBlueSoft = Color(0xFF4A7DFF).copy(alpha = 0.10f)
 private val PremiumPrimary = Color(0xFF0B1F4D)
 private val PremiumAccent = Color(0xFF2F80ED)
+private val ProfileHeaderPhotoSize = 104.dp
+private val ProfileMenuIconSize = 36.dp
 
 /**
  * Profile screen with independent sections:
@@ -126,15 +129,15 @@ fun ProfileScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = 28.dp),
+            .padding(horizontal = 24.dp)
+            .padding(top = 16.dp, bottom = 36.dp),
     ) {
         Text(
             text = stringResource(R.string.profile_title),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(bottom = 20.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
         )
 
         ProfileHeaderSection(
@@ -143,16 +146,15 @@ fun ProfileScreen(
             profilePhotoUri = profilePhotoUri,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        // Temporarily hide Membership UI (composables retained; backend state still loads).
+        // ProfileMembershipSection(
+        //     state = membershipUiState,
+        //     isCancellingAutoRenewal = isCancellingAutoRenewal,
+        //     onGoPremiumClick = onGoPremiumClick,
+        //     onCancelAutoRenewalClick = onCancelAutoRenewalClick,
+        // )
 
-        ProfileMembershipSection(
-            state = membershipUiState,
-            isCancellingAutoRenewal = isCancellingAutoRenewal,
-            onGoPremiumClick = onGoPremiumClick,
-            onCancelAutoRenewalClick = onCancelAutoRenewalClick,
-        )
-
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(32.dp))
 
         ProfileSettingsSection(
             onEditProfileClick = onEditProfileClick,
@@ -420,7 +422,7 @@ private fun ProfileSettingsSection(
         )
     }
 
-    Spacer(modifier = Modifier.height(32.dp))
+    Spacer(modifier = Modifier.height(28.dp))
 
     Text(
         text = stringResource(
@@ -429,7 +431,7 @@ private fun ProfileSettingsSection(
             BuildConfig.VERSION_CODE,
         ),
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         modifier = Modifier.fillMaxWidth(),
         textAlign = TextAlign.Center,
     )
@@ -815,63 +817,51 @@ private fun ProfileHeaderCard(
     photoModel: Any,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(ProfileCardRadius),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 3.dp,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
+        AsyncImage(
+            model = photoModel,
+            contentDescription = stringResource(R.string.profile_photo_content_description),
+            modifier = Modifier
+                .size(ProfileHeaderPhotoSize)
+                .clip(CircleShape)
+                .border(2.dp, ProfileAccentBlueSoft, CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentScale = ContentScale.Crop,
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Text(
+            text = name,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(128.dp)
-                        .clip(CircleShape)
-                        .background(ProfileAccentBlueSoft),
-                )
-                AsyncImage(
-                    model = photoModel,
-                    contentDescription = stringResource(R.string.profile_photo_content_description),
-                    modifier = Modifier
-                        .size(112.dp)
-                        .clip(CircleShape)
-                        .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentScale = ContentScale.Crop,
-                )
-            }
+                .padding(horizontal = 8.dp),
+        )
 
-            Spacer(modifier = Modifier.height(20.dp))
-
+        if (phone.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = name,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = phone,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
             )
-
-            if (phone.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = phone,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
         }
     }
 }
@@ -884,19 +874,22 @@ private fun ProfileSection(
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = title.uppercase(),
+            text = title,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = ProfileAccentBlue,
-            letterSpacing = MaterialTheme.typography.labelLarge.letterSpacing,
-            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(ProfileCardRadius),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,
-            shadowElevation = 1.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            ),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
@@ -924,7 +917,7 @@ private fun ProfileMenuItem(
         ProfileAccentBlue
     }
     val iconBackground = if (destructive) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+        MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
     } else {
         ProfileAccentBlueSoft
     }
@@ -933,21 +926,21 @@ private fun ProfileMenuItem(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(ProfileMenuIconSize)
+                .clip(RoundedCornerShape(10.dp))
                 .background(iconBackground),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
                 tint = iconTint,
             )
         }
@@ -956,6 +949,8 @@ private fun ProfileMenuItem(
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
             color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Icon(
@@ -963,9 +958,9 @@ private fun ProfileMenuItem(
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = if (destructive) {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
             },
         )
     }
@@ -974,9 +969,9 @@ private fun ProfileMenuItem(
 @Composable
 private fun ProfileMenuDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+        modifier = Modifier.padding(start = 66.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     )
 }
 
