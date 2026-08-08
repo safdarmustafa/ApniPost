@@ -19,13 +19,16 @@ class PostsRepository {
 
     fun cachedPosts(): List<Post>? = HomeMemoryCache.posts
 
-    suspend fun fetchPosts(): Result<List<Post>> = withContext(Dispatchers.IO) {
+    suspend fun fetchPosts(limit: Int? = null): Result<List<Post>> = withContext(Dispatchers.IO) {
         runCatching {
-            Log.d(TAG, "fetchPosts: BEFORE query on table='$TABLE_POSTS'")
+            Log.d(TAG, "fetchPosts: BEFORE query on table='$TABLE_POSTS' limit=$limit")
             val result = SupabaseProvider.client
                 .from(TABLE_POSTS)
                 .select {
                     order(column = "created_at", order = Order.DESCENDING)
+                    if (limit != null) {
+                        limit(count = limit.toLong())
+                    }
                 }
             Log.d(TAG, "fetchPosts: raw response data=${result.data}")
             val dtos = result.decodeList<PostDto>()

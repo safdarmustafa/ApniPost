@@ -13,10 +13,10 @@ class PostsStartupTask(
     private val repository: PostsRepository = PostsRepository(),
 ) : StartupTask {
 
-    override val priority: StartupPriority = StartupPriority.IMPORTANT
+    override val priority: StartupPriority = StartupPriority.CRITICAL
 
     override suspend fun execute(): StartupResult {
-        return repository.fetchPosts().fold(
+        return repository.fetchPosts(limit = STARTUP_POSTS_LIMIT).fold(
             onSuccess = { posts ->
                 HomeMemoryCache.putPosts(posts)
                 StartupResult.Success
@@ -28,5 +28,9 @@ class PostsStartupTask(
                 )
             },
         )
+    }
+
+    companion object {
+        private const val STARTUP_POSTS_LIMIT = 20
     }
 }

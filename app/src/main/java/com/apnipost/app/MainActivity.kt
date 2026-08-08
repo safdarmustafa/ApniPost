@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import com.apnipost.app.core.navigation.AppNavHost
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.home.data.startup.HomeStartupRegistration
@@ -34,7 +35,10 @@ class MainActivity : ComponentActivity(), CFSubscriptionResponseCallback {
 
         setContent {
             ApniPostTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color.Transparent,
+                ) {
                     AppNavHost()
                 }
             }

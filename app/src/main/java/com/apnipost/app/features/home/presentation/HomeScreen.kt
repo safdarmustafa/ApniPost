@@ -18,6 +18,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +43,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -830,8 +834,25 @@ private fun PostSection(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
+            val listState = rememberLazyListState()
+            val snapFlingBehavior = rememberSnapFlingBehavior(
+                lazyListState = listState,
+            )
+            // Reset to first post when the filtered feed changes (e.g. category chip).
+            LaunchedEffect(filteredPosts) {
+                listState.scrollToItem(0)
+            }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scrollable(
+                        state = listState,
+                        orientation = Orientation.Vertical,
+                        flingBehavior = snapFlingBehavior,
+                    ),
+                state = listState,
+                flingBehavior = snapFlingBehavior,
+                userScrollEnabled = true,
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
