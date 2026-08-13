@@ -42,7 +42,8 @@ class PostsRepository {
                 )
             }
             dtos.map { it.toPost() }.also { posts ->
-                HomeMemoryCache.putPosts(posts)
+                // limit == null ⇒ full catalog (authoritative). Limited ⇒ startup subset only.
+                HomeMemoryCache.putPosts(posts, isFullCatalog = limit == null)
                 Log.d(TAG, "fetchPosts: mapped Post count=${posts.size}")
             }
         }.onFailure { error ->
