@@ -259,6 +259,8 @@ fun AppNavHost() {
                 filteredPosts = filteredPosts,
                 selectedCategory = selectedCategory,
                 onCategorySelected = homeViewModel::selectCategory,
+                onHomeResumed = homeViewModel::onHomeResumed,
+                onHomeLeftComposition = homeViewModel::onHomeLeftComposition,
                 postsError = homeUiState.postsError,
                 onPostsErrorConsumed = homeViewModel::consumePostsError,
             )

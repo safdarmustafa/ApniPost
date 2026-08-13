@@ -163,9 +163,27 @@ fun HomeScreen(
     filteredPosts: List<Post> = emptyList(),
     selectedCategory: String = AllCategoryName,
     onCategorySelected: (String) -> Unit = {},
+    /** Called on Home UI ON_RESUME (skip handled in ViewModel for first resume after init). */
+    onHomeResumed: () -> Unit = {},
+    /** Called when Home leaves composition (e.g. Profile); not Activity background alone. */
+    onHomeLeftComposition: () -> Unit = {},
     postsError: String? = null,
     onPostsErrorConsumed: () -> Unit = {},
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onHomeResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onHomeLeftComposition()
+        }
+    }
+
     // UI-only chip — not stored in Supabase.
     val homeCategories = remember(categories) {
         listOf(LocalAllCategory) + categories
@@ -535,6 +553,7 @@ fun HomeScreen(
             PostSection(
                 isPostsLoading = isPostsLoading,
                 filteredPosts = filteredPosts,
+                selectedCategory = selectedCategory,
                 localPhotoUri = selectedUserPhotoUri,
                 sessionProfilePhotoUri = sessionProfilePhotoUri,
                 remoteProfilePhotoModel = remoteProfilePhotoModel,
@@ -795,6 +814,7 @@ private fun CategorySection(
 private fun PostSection(
     isPostsLoading: Boolean,
     filteredPosts: List<Post>,
+    selectedCategory: String,
     localPhotoUri: Uri?,
     sessionProfilePhotoUri: Uri?,
     remoteProfilePhotoModel: Any,
@@ -838,8 +858,9 @@ private fun PostSection(
             val snapFlingBehavior = rememberSnapFlingBehavior(
                 lazyListState = listState,
             )
-            // Reset to first post when the filtered feed changes (e.g. category chip).
-            LaunchedEffect(filteredPosts) {
+            // Reset to first post only on intentional category entry — never on
+            // silent background refresh / soft catalog updates.
+            LaunchedEffect(selectedCategory) {
                 listState.scrollToItem(0)
             }
             LazyColumn(
