@@ -73,9 +73,10 @@ fun SplashScreen(
                 }
                 is StartupResult.Failure -> {
                     holdSplash.await()
-                    errorMessage = result.reason.ifBlank {
-                        "Could not start the app. Please try again."
-                    }
+                    errorMessage = userFacingStartupError(
+                        reason = result.reason,
+                        cause = result.cause,
+                    )
                 }
             }
         }
@@ -121,4 +122,50 @@ private fun SplashScreenPreview() {
             hasValidSession = { false },
         )
     }
+}
+
+/**
+ * Maps raw startup/network failures to a short user-facing message.
+ * Does not change startup behavior — only Splash copy.
+ */
+private fun userFacingStartupError(reason: String, cause: Throwable?): String {
+    if (isOfflineOrNetworkFailure(reason, cause)) {
+        return "No internet connection.\nPlease check your network and try again."
+    }
+    val trimmed = reason.trim()
+    if (trimmed.isEmpty()) {
+        return "Could not start the app. Please try again."
+    }
+    // Avoid dumping long technical HTTP/URL traces to the user.
+    if (trimmed.contains("http", ignoreCase = true) ||
+        trimmed.contains("supabase", ignoreCase = true) ||
+        trimmed.length > 120
+    ) {
+        return "Could not start the app. Please try again."
+    }
+    return trimmed
+}
+
+private fun isOfflineOrNetworkFailure(reason: String, cause: Throwable?): Boolean {
+    val parts = buildList {
+        add(reason)
+        cause?.message?.let { add(it) }
+        cause?.cause?.message?.let { add(it) }
+        cause?.javaClass?.simpleName?.let { add(it) }
+        cause?.cause?.javaClass?.simpleName?.let { add(it) }
+    }
+    val haystack = parts.joinToString(" ").lowercase()
+    return haystack.contains("unable to resolve host") ||
+        haystack.contains("no address associated with hostname") ||
+        haystack.contains("unknownhost") ||
+        haystack.contains("failed to connect") ||
+        haystack.contains("network is unreachable") ||
+        haystack.contains("network error") ||
+        haystack.contains("timeout") ||
+        haystack.contains("timed out") ||
+        haystack.contains("connection reset") ||
+        haystack.contains("connection refused") ||
+        haystack.contains("socketexception") ||
+        haystack.contains("connectexception") ||
+        haystack.contains("unknownhostexception")
 }
