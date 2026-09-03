@@ -1,9 +1,7 @@
 package com.apnipost.app.features.subscription.presentation
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -12,24 +10,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,10 +33,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.HeadsetMic
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -57,35 +54,52 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apnipost.app.R
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
-import kotlinx.coroutines.delay
-
-private val PremiumPrimary = Color(0xFF0B1F4D)
-private val PremiumAccent = Color(0xFF2F80ED)
-private val PremiumCard = Color(0xFFF8FAFF)
-private val PremiumBackground = Color(0xFFFFFFFF)
-private val PremiumMuted = Color(0xFF5B6B8C)
-private val PremiumSuccess = Color(0xFF1F9D63)
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
+// Reference design palette (subscription screen only).
+private val ScreenBg = Color(0xFFF5F7FB)
+private val TextPrimary = Color(0xFF1A1F36)
+private val TextSecondary = Color(0xFF6B7280)
+private val BrandBlue = Color(0xFF1A73E8)
+private val BrandBlueDark = Color(0xFF0D5BD7)
+private val BrandBlueLight = Color(0xFF4B9BFF)
+private val IconCircleBg = Color(0xFFE8F1FF)
+private val CardWhite = Color(0xFFFFFFFF)
+private val DividerColor = Color(0xFFEEF1F6)
+private val PillBg = Color(0xFFE8F1FF)
+private val SuccessGreen = Color(0xFF1F9D63)
+private val CardShape = RoundedCornerShape(18.dp)
+private val CtaShape = RoundedCornerShape(16.dp)
 
 /**
- * World-class Premium subscription screen.
- * Stateless UI — checkout / status live in [SubscriptionViewModel].
+ * Premium subscription screen — UI matched to product reference.
+ * Stateless: checkout / status live in [SubscriptionViewModel].
+ * Public API unchanged so navigation and payment keep working.
  */
 @Composable
 fun SubscriptionScreen(
@@ -97,12 +111,6 @@ fun SubscriptionScreen(
     onNotNowClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(40)
-        visible = true
-    }
-
     val context = LocalContext.current
     LaunchedEffect(uiState.toastNonce) {
         if (uiState.toastNonce == 0L) return@LaunchedEffect
@@ -110,132 +118,71 @@ fun SubscriptionScreen(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
+    val showCancelModal = uiState.showPaymentCancelled && !uiState.isPremium
+    val isBusy = uiState.isLoading || uiState.isVerifying || uiState.isCheckoutInProgress
+
+    LaunchedEffect(
+        isBusy,
+        uiState.isLoading,
+        uiState.isVerifying,
+        uiState.isCheckoutInProgress,
+    ) {
+        SubscriptionPaymentDebug.log(
+            "UI isBusy=$isBusy " +
+                "(isLoading=${uiState.isLoading} isVerifying=${uiState.isVerifying} " +
+                "isCheckoutInProgress=${uiState.isCheckoutInProgress} " +
+                "showCancelModal=$showCancelModal)",
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(PremiumBackground),
+            .background(ScreenBg),
     ) {
-        // Soft ambient gradient wash
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFFE8F0FF),
-                            PremiumBackground,
-                        ),
-                    ),
-                ),
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBackClick) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.subscription_back),
-                        tint = PremiumPrimary,
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.subscription_toolbar),
-                    color = PremiumPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp,
-                )
-            }
+            TopBar(onBackClick = onBackClick)
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(tween(450)) + slideInVertically(
-                        initialOffsetY = { it / 8 },
-                        animationSpec = tween(500, easing = FastOutSlowInEasing),
-                    ),
-                ) {
-                    HeroSection(isPremium = uiState.isPremium)
-                }
+                HeroSection(isPremium = uiState.isPremium)
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(tween(500, delayMillis = 80)) +
-                        scaleIn(initialScale = 0.96f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-                ) {
-                    MonthlyPlanCard()
-                }
+                PricingCard()
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(tween(550, delayMillis = 140)) +
-                        slideInVertically(initialOffsetY = { it / 10 }),
-                ) {
-                    BenefitsSection()
-                }
+                FeaturesCard()
 
-                Spacer(modifier = Modifier.height(26.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = fadeIn(tween(600, delayMillis = 200)),
-                ) {
-                    TrustSection()
-                }
+                TrustRow()
 
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Cancel UI is a full-screen modal overlay — not an in-scroll banner.
                 if (!uiState.showPaymentCancelled) {
                     uiState.errorMessage?.let { message ->
+                        Spacer(modifier = Modifier.height(12.dp))
                         StatusBanner(message = message, isError = true)
-                        Spacer(modifier = Modifier.height(10.dp))
                     }
                     uiState.infoMessage?.let { message ->
+                        Spacer(modifier = Modifier.height(12.dp))
                         StatusBanner(message = message, isError = false)
-                        Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
 
-                Spacer(modifier = Modifier.height(100.dp))
+                // Space for sticky CTA bar
+                Spacer(modifier = Modifier.height(140.dp))
             }
-        }
-
-        val showCancelModal = uiState.showPaymentCancelled && !uiState.isPremium
-        val isBusy = uiState.isLoading || uiState.isVerifying || uiState.isCheckoutInProgress
-
-        // TEMP debug: log whenever Continue busy state changes.
-        LaunchedEffect(
-            isBusy,
-            uiState.isLoading,
-            uiState.isVerifying,
-            uiState.isCheckoutInProgress,
-        ) {
-            SubscriptionPaymentDebug.log(
-                "UI isBusy=$isBusy " +
-                    "(isLoading=${uiState.isLoading} isVerifying=${uiState.isVerifying} " +
-                    "isCheckoutInProgress=${uiState.isCheckoutInProgress} " +
-                    "showCancelModal=$showCancelModal)",
-            )
         }
 
         if (showCancelModal) {
@@ -257,297 +204,481 @@ fun SubscriptionScreen(
 }
 
 @Composable
+private fun TopBar(onBackClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBackClick) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = stringResource(R.string.subscription_back),
+                tint = TextPrimary,
+            )
+        }
+        Text(
+            text = stringResource(R.string.subscription_toolbar),
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp,
+        )
+    }
+}
+
+@Composable
 private fun HeroSection(isPremium: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PremiumBadgePulse()
-        Spacer(modifier = Modifier.height(18.dp))
+        PremiumBadge()
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = stringResource(R.string.subscription_title),
-            color = PremiumPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            letterSpacing = (-0.4).sp,
+            text = buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 26.sp,
+                    ),
+                ) {
+                    append("ApniPost ")
+                }
+                withStyle(
+                    SpanStyle(
+                        color = BrandBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 26.sp,
+                    ),
+                ) {
+                    append("प्रीमियम")
+                }
+            },
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = if (isPremium) {
                 stringResource(R.string.subscription_already_premium)
             } else {
-                stringResource(R.string.subscription_subtitle)
+                "अनलिमिटेड डाउनलोड का पूरा अनुभव"
             },
-            color = PremiumMuted,
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+            color = TextSecondary,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
     }
 }
 
 @Composable
-private fun PremiumBadgePulse() {
-    val infinite = rememberInfiniteTransition(label = "badgePulse")
-    val scale by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
+private fun PremiumBadge() {
+    val infinite = rememberInfiniteTransition(label = "premiumBadge")
+    val pulse by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
+            animation = tween(1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "badgeScale",
+        label = "badgePulse",
     )
+    val glowAlpha by infinite.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.48f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "glowAlpha",
+    )
+    val sparkleAlpha by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "sparkleAlpha",
+    )
+
     Box(
-        modifier = Modifier
-            .scale(scale)
-            .shadow(12.dp, CircleShape, ambientColor = PremiumAccent.copy(alpha = 0.35f))
-            .size(72.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(PremiumPrimary, PremiumAccent),
-                    start = Offset(0f, 0f),
-                    end = Offset(120f, 140f),
-                ),
-            ),
         contentAlignment = Alignment.Center,
+        modifier = Modifier.size(118.dp),
     ) {
-        Icon(
-            imageVector = Icons.Outlined.WorkspacePremium,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(34.dp),
-        )
-    }
-}
-
-@Composable
-private fun MonthlyPlanCard() {
-    val infinite = rememberInfiniteTransition(label = "cardFloat")
-    val lift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = -4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "cardLift",
-    )
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .offset(y = lift.dp)
-            .shadow(
-                elevation = 18.dp,
-                shape = RoundedCornerShape(28.dp),
-                ambientColor = PremiumPrimary.copy(alpha = 0.12f),
-                spotColor = PremiumAccent.copy(alpha = 0.18f),
-            ),
-        shape = RoundedCornerShape(28.dp),
-        color = PremiumCard,
-    ) {
+        // Soft outer halo
         Box(
             modifier = Modifier
+                .size(108.dp)
+                .scale(pulse)
+                .drawBehind {
+                    val radius = size.minDimension / 2f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                BrandBlue.copy(alpha = glowAlpha),
+                                BrandBlueLight.copy(alpha = glowAlpha * 0.45f),
+                                Color.Transparent,
+                            ),
+                        ),
+                        radius = radius,
+                    )
+                },
+        )
+
+        // Main badge disk
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(76.dp)
+                .scale(pulse)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    ambientColor = BrandBlue.copy(alpha = 0.40f),
+                    spotColor = BrandBlue.copy(alpha = 0.55f),
+                )
+                .clip(CircleShape)
                 .background(
-                    Brush.linearGradient(
+                    Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFFF8FAFF),
-                            Color(0xFFEEF4FF),
-                            Color(0xFFE4EDFF),
+                            Color(0xFF5BA8FF),
+                            BrandBlue,
+                            BrandBlueDark,
                         ),
                     ),
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.9f),
-                            PremiumAccent.copy(alpha = 0.25f),
+                ),
+        ) {
+            // Top gloss highlight
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
+                    .size(width = 48.dp, height = 22.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.38f),
+                                Color.White.copy(alpha = 0.0f),
+                            ),
                         ),
                     ),
-                    shape = RoundedCornerShape(28.dp),
-                )
-                .padding(22.dp),
-        ) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.subscription_plan_label),
-                        color = PremiumAccent,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = PremiumAccent.copy(alpha = 0.12f),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.subscription_best_value),
-                            color = PremiumAccent,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = stringResource(R.string.subscription_price),
-                        color = PremiumPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 40.sp,
-                        letterSpacing = (-1).sp,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.subscription_price_period),
-                        color = PremiumMuted,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 16.sp,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.subscription_plan_recurring_note),
-                    color = PremiumMuted,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                PlanChipRow()
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PlanChipRow() {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PlanChip(text = stringResource(R.string.subscription_cancel_anytime))
-        PlanChip(text = stringResource(R.string.subscription_auto_renewal))
-    }
-}
-
-@Composable
-private fun PlanChip(text: String) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = Color.White.copy(alpha = 0.85f),
-    ) {
-        Text(
-            text = text,
-            color = PremiumPrimary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-        )
-    }
-}
-
-@Composable
-private fun BenefitsSection() {
-    Column {
-        Text(
-            text = stringResource(R.string.subscription_benefits_title),
-            color = PremiumPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        BenefitCheckRow(text = stringResource(R.string.subscription_benefit_unlimited_title))
-        Spacer(modifier = Modifier.height(10.dp))
-        BenefitCheckRow(text = stringResource(R.string.subscription_benefit_templates_title))
-        Spacer(modifier = Modifier.height(10.dp))
-        BenefitCheckRow(text = stringResource(R.string.subscription_benefit_priority_title))
-        Spacer(modifier = Modifier.height(10.dp))
-        BenefitCheckRow(text = stringResource(R.string.subscription_benefit_performance_title))
-    }
-}
-
-@Composable
-private fun BenefitCheckRow(text: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = PremiumCard,
-        shadowElevation = 2.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+            )
+            // Soft rim
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.55f),
+                                Color.White.copy(alpha = 0.08f),
+                            ),
+                        ),
+                        shape = CircleShape,
+                    ),
+            )
             Icon(
-                imageVector = Icons.Outlined.CheckCircle,
+                imageVector = Icons.Filled.WorkspacePremium,
                 contentDescription = null,
-                tint = PremiumSuccess,
-                modifier = Modifier.size(22.dp),
+                tint = Color.White,
+                modifier = Modifier
+                    .size(38.dp)
+                    .shadow(
+                        elevation = 4.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.15f),
+                        spotColor = Color.Black.copy(alpha = 0.2f),
+                    ),
             )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = text,
-                color = PremiumPrimary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                modifier = Modifier.weight(1f),
+        }
+
+        // Four-point sparkles around the badge
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val a = sparkleAlpha
+            drawFourPointStar(
+                center = Offset(size.width * 0.10f, size.height * 0.30f),
+                outerRadius = 5.5.dp.toPx(),
+                innerRadius = 2.2.dp.toPx(),
+                color = Color(0xFF7BB8FF).copy(alpha = a),
+            )
+            drawFourPointStar(
+                center = Offset(size.width * 0.90f, size.height * 0.24f),
+                outerRadius = 4.2.dp.toPx(),
+                innerRadius = 1.7.dp.toPx(),
+                color = Color(0xFF8EC4FF).copy(alpha = a * 0.9f),
+            )
+            drawFourPointStar(
+                center = Offset(size.width * 0.92f, size.height * 0.70f),
+                outerRadius = 5.dp.toPx(),
+                innerRadius = 2.dp.toPx(),
+                color = Color(0xFF6BAEFF).copy(alpha = a),
+            )
+            drawFourPointStar(
+                center = Offset(size.width * 0.14f, size.height * 0.76f),
+                outerRadius = 3.4.dp.toPx(),
+                innerRadius = 1.4.dp.toPx(),
+                color = Color(0xFF9DCEFF).copy(alpha = a * 0.85f),
+            )
+            drawFourPointStar(
+                center = Offset(size.width * 0.78f, size.height * 0.12f),
+                outerRadius = 2.8.dp.toPx(),
+                innerRadius = 1.1.dp.toPx(),
+                color = Color(0xFFB6DCFF).copy(alpha = a * 0.75f),
             )
         }
     }
 }
 
+private fun DrawScope.drawFourPointStar(
+    center: Offset,
+    outerRadius: Float,
+    innerRadius: Float,
+    color: Color,
+) {
+    val path = Path()
+    val points = 4
+    for (i in 0 until points * 2) {
+        val radius = if (i % 2 == 0) outerRadius else innerRadius
+        val angle = (i * PI / points) - PI / 2
+        val x = center.x + (radius * cos(angle)).toFloat()
+        val y = center.y + (radius * sin(angle)).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    // Soft glow behind star
+    drawCircle(
+        color = color.copy(alpha = color.alpha * 0.35f),
+        radius = outerRadius * 1.35f,
+        center = center,
+    )
+    drawPath(path, color)
+}
+
 @Composable
-private fun TrustSection() {
-    Column(
+private fun PricingCard() {
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(PremiumCard)
-            .padding(18.dp),
+            .shadow(
+                elevation = 8.dp,
+                shape = CardShape,
+                ambientColor = Color.Black.copy(alpha = 0.06f),
+                spotColor = Color.Black.copy(alpha = 0.08f),
+            ),
+        shape = CardShape,
+        color = CardWhite,
     ) {
-        Text(
-            text = stringResource(R.string.subscription_trust_title),
-            color = PremiumPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        TrustRow(
-            icon = Icons.Outlined.Lock,
-            text = stringResource(R.string.subscription_trust_cashfree),
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = PillBg,
+            ) {
+                Text(
+                    text = "आज केवल",
+                    color = BrandBlue,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "₹ 3",
+                color = BrandBlue,
+                fontWeight = FontWeight.Bold,
+                fontSize = 44.sp,
+                letterSpacing = (-0.5).sp,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Dekar Unlimited Post Banaye",
+                color = TextSecondary,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = DividerColor, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "इसके बाद भुगतान अगले बिलिंग दिन लिया जाएगा",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
 @Composable
-private fun TrustRow(icon: ImageVector, text: String) {
+private fun FeaturesCard() {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = CardShape,
+                ambientColor = Color.Black.copy(alpha = 0.06f),
+                spotColor = Color.Black.copy(alpha = 0.08f),
+            ),
+        shape = CardShape,
+        color = CardWhite,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            FeatureRow(
+                icon = Icons.Outlined.Download,
+                title = "अनलिमिटेड डाउनलोड",
+                subtitle = "हर पोस्ट को डाउनलोड करें",
+                showDivider = true,
+            )
+            FeatureRow(
+                icon = Icons.Outlined.VerifiedUser,
+                title = "प्रीमियम कंटेंट एक्सेस",
+                subtitle = "सभी प्रीमियम पोस्ट अनलॉक करें",
+                showDivider = true,
+            )
+            FeatureRow(
+                icon = null,
+                title = "बिना विज्ञापन के अनुभव",
+                subtitle = "क्लीन और बेहतर अनुभव",
+                showDivider = true,
+                useAdFreeIcon = true,
+            )
+            FeatureRow(
+                icon = Icons.Outlined.HeadsetMic,
+                title = "प्रायोरिटी सपोर्ट",
+                subtitle = "हमेशा आपकी मदद के लिए",
+                showDivider = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureRow(
+    icon: ImageVector?,
+    title: String,
+    subtitle: String,
+    showDivider: Boolean,
+    useAdFreeIcon: Boolean = false,
+) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(IconCircleBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    useAdFreeIcon -> AdFreeIcon()
+                    icon != null -> Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = BrandBlue,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = TextSecondary.copy(alpha = 0.55f),
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                color = DividerColor,
+                thickness = 1.dp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdFreeIcon() {
+    Box(
+        modifier = Modifier.size(28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "AD",
+            color = BrandBlue,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = Stroke(width = 2.dp.toPx())
+            drawLine(
+                color = BrandBlue,
+                start = Offset(size.width * 0.15f, size.height * 0.85f),
+                end = Offset(size.width * 0.85f, size.height * 0.15f),
+                strokeWidth = stroke.width,
+            )
+            // Outer ring
+            drawCircle(
+                color = BrandBlue,
+                radius = size.minDimension / 2f - 1.dp.toPx(),
+                style = Stroke(width = 1.6.dp.toPx()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrustRow() {
     Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = icon,
+            imageVector = Icons.Outlined.Lock,
             contentDescription = null,
-            tint = PremiumSuccess,
-            modifier = Modifier.size(18.dp),
+            tint = TextSecondary,
+            modifier = Modifier.size(14.dp),
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = text,
-            color = PremiumMuted,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            modifier = Modifier.weight(1f),
+            text = "सुरक्षित और भरोसेमंद भुगतान",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -561,7 +692,7 @@ private fun StatusBanner(message: String, isError: Boolean) {
     ) {
         Text(
             text = message,
-            color = if (isError) Color(0xFFB42318) else PremiumSuccess,
+            color = if (isError) Color(0xFFB42318) else SuccessGreen,
             fontSize = 13.sp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -597,7 +728,7 @@ private fun PaymentCancelledModal(
             ) {
                 Text(
                     text = stringResource(R.string.subscription_payment_cancel_title),
-                    color = PremiumPrimary,
+                    color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
                     textAlign = TextAlign.Center,
@@ -605,7 +736,7 @@ private fun PaymentCancelledModal(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.subscription_payment_cancel_body),
-                    color = PremiumMuted,
+                    color = TextSecondary,
                     fontSize = 15.sp,
                     lineHeight = 22.sp,
                     textAlign = TextAlign.Center,
@@ -615,10 +746,10 @@ private fun PaymentCancelledModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CtaShape)
                         .background(
-                            Brush.linearGradient(
-                                colors = listOf(PremiumPrimary, PremiumAccent),
+                            Brush.horizontalGradient(
+                                colors = listOf(BrandBlueLight, BrandBlue, BrandBlueDark),
                             ),
                         )
                         .pointerInput(isRetryBusy) {
@@ -652,8 +783,8 @@ private fun PaymentCancelledModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.5.dp, PremiumPrimary.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .clip(CtaShape)
+                        .border(1.5.dp, BrandBlue.copy(alpha = 0.25f), CtaShape)
                         .pointerInput(isRetryBusy) {
                             detectTapGestures(
                                 onPress = {
@@ -667,7 +798,7 @@ private fun PaymentCancelledModal(
                 ) {
                     Text(
                         text = stringResource(R.string.subscription_not_now),
-                        color = PremiumPrimary,
+                        color = TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                     )
@@ -686,44 +817,33 @@ private fun StickyCtaBar(
 ) {
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed) 0.98f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "ctaScale",
     )
 
-    val shimmer = rememberInfiniteTransition(label = "ctaShimmer")
-    val shimmerX by shimmer.animateFloat(
-        initialValue = 0f,
-        targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "shimmerX",
-    )
-
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = Color.White.copy(alpha = 0.96f),
-        shadowElevation = 16.dp,
+        color = ScreenBg.copy(alpha = 0.98f),
+        shadowElevation = 12.dp,
     ) {
         Column(
             modifier = Modifier
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
             if (isPremium) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(PremiumSuccess.copy(alpha = 0.12f)),
+                        .clip(CtaShape)
+                        .background(SuccessGreen.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = stringResource(R.string.subscription_cta_active),
-                        color = PremiumSuccess,
+                        color = SuccessGreen,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                     )
@@ -734,12 +854,20 @@ private fun StickyCtaBar(
                         .fillMaxWidth()
                         .scale(scale)
                         .height(56.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(CtaShape)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = CtaShape,
+                            ambientColor = BrandBlue.copy(alpha = 0.35f),
+                            spotColor = BrandBlue.copy(alpha = 0.4f),
+                        )
                         .background(
-                            Brush.linearGradient(
-                                colors = listOf(PremiumPrimary, PremiumAccent, Color(0xFF56A0FF)),
-                                start = Offset(shimmerX - 400f, 0f),
-                                end = Offset(shimmerX, 180f),
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    BrandBlueLight,
+                                    BrandBlue,
+                                    BrandBlueDark,
+                                ),
                             ),
                         )
                         .pointerInput(isBusy) {
@@ -755,6 +883,21 @@ private fun StickyCtaBar(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Soft highlight sheen on left
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val path = Path().apply {
+                            moveTo(0f, size.height * 0.55f)
+                            quadraticTo(
+                                size.width * 0.25f,
+                                size.height * 0.15f,
+                                size.width * 0.55f,
+                                size.height,
+                            )
+                            lineTo(0f, size.height)
+                            close()
+                        }
+                        drawPath(path, Color.White.copy(alpha = 0.18f))
+                    }
                     if (isBusy) {
                         CircularProgressIndicator(
                             color = Color.White,
@@ -762,20 +905,34 @@ private fun StickyCtaBar(
                             modifier = Modifier.size(24.dp),
                         )
                     } else {
-                        Text(
-                            text = stringResource(R.string.subscription_cta),
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "प्रीमियम शुरू करें",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "₹ 3",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.subscription_cta_note),
-                    color = PremiumMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    text = "आज केवल ₹3 का एक्सेस होगा\nइसके बाद भुगतान अगले बिलिंग दिन लिया जाएगा",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
