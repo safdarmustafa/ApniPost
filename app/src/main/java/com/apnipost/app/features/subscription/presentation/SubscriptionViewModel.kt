@@ -24,7 +24,7 @@ data class SubscriptionUiState(
     val status: String? = null,
     val isLoading: Boolean = false,
     val isVerifying: Boolean = false,
-    /** True after checkout session is ready until Verify or Failure callback (or launch fail). */
+    /** True after UPI Intent is launched until Verify or Failure callback (or launch fail). */
     val isCheckoutInProgress: Boolean = false,
     /** In-flight cancel-subscription (Cancel Auto Renewal). */
     val isCancellingAutoRenewal: Boolean = false,
@@ -35,7 +35,12 @@ data class SubscriptionUiState(
     /** One-shot Hinglish toast after Cashfree Failure/Cancel (Screen shows Toast). */
     val toastMessage: String? = null,
     val toastNonce: Long = 0L,
-    val checkoutReady: CheckoutSession? = null,
+    /** Show installed-UPI-app picker for the cached subscription session. */
+    val showUpiAppPicker: Boolean = false,
+    /**
+     * One-shot: AppNavHost launches Subscription UPI Intent then [consumeUpiIntentReady].
+     */
+    val upiIntentReady: UpiIntentLaunch? = null,
     val premiumUnlocked: Boolean = false,
 )
 
@@ -44,9 +49,16 @@ data class CheckoutSession(
     val subscriptionSessionId: String,
 )
 
+/** Selected UPI app + existing Cashfree subscription session for Intent launch. */
+data class UpiIntentLaunch(
+    val subscriptionId: String,
+    val subscriptionSessionId: String,
+    val upiAppPackageName: String,
+)
+
 /**
- * Orchestrates create-subscription → Cashfree Checkout → subscription-status.
- * Premium is unlocked only after backend confirms isPremium=true.
+ * Orchestrates create-subscription → UPI app selection → Cashfree Subscription UPI Intent
+ * → subscription-status. Premium is unlocked only after backend confirms isPremium=true.
  */
 class SubscriptionViewModel(
     private val phone: String,
@@ -136,12 +148,85 @@ class SubscriptionViewModel(
         _uiState.update { it.copy(infoMessage = null) }
     }
 
-    fun consumeCheckoutReady() {
-        _uiState.update { it.copy(checkoutReady = null) }
+    fun consumeUpiIntentReady() {
+        _uiState.update { it.copy(upiIntentReady = null) }
     }
 
     fun consumePremiumUnlocked() {
         _uiState.update { it.copy(premiumUnlocked = false) }
+    }
+
+    /**
+     * User dismissed the UPI picker without paying. Session remains cached for Retry.
+     */
+    fun onUpiPickerDismissed() {
+        userCheckoutArmed = false
+        _uiState.update {
+            it.copy(
+                showUpiAppPicker = false,
+                upiIntentReady = null,
+                isCheckoutInProgress = false,
+                isLoading = false,
+            )
+        }
+    }
+
+    /**
+     * No installed UPI apps that can handle Intent. Safe idle + error; no Premium.
+     */
+    fun onNoUpiAppsAvailable() {
+        userCheckoutArmed = false
+        _uiState.update {
+            it.copy(
+                showUpiAppPicker = false,
+                upiIntentReady = null,
+                isCheckoutInProgress = false,
+                isLoading = false,
+                errorMessage = MSG_NO_UPI_APP,
+                infoMessage = null,
+            )
+        }
+    }
+
+    /**
+     * User picked an installed UPI app. Reuses [lastCheckoutSession] — no new create-subscription.
+     */
+    fun onUpiAppSelected(upiAppPackageName: String) {
+        val packageName = upiAppPackageName.trim()
+        if (packageName.isEmpty()) return
+        val session = lastCheckoutSession
+        if (session == null) {
+            userCheckoutArmed = false
+            _uiState.update {
+                it.copy(
+                    showUpiAppPicker = false,
+                    upiIntentReady = null,
+                    isCheckoutInProgress = false,
+                    errorMessage = MSG_SESSION_EXPIRED,
+                )
+            }
+            return
+        }
+        if (_uiState.value.isCheckoutInProgress) {
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                showUpiAppPicker = false,
+                errorMessage = null,
+                infoMessage = null,
+                isLoading = false,
+                isVerifying = false,
+                isCheckoutInProgress = true,
+                upiIntentReady = UpiIntentLaunch(
+                    subscriptionId = session.subscriptionId,
+                    subscriptionSessionId = session.subscriptionSessionId,
+                    upiAppPackageName = packageName,
+                ),
+            )
+        }
+        trackPaymentInitiated(session.subscriptionSessionId)
     }
 
     fun refreshStatus(showLoading: Boolean = false) {
@@ -341,7 +426,8 @@ class SubscriptionViewModel(
                 isLoading = false,
                 isVerifying = false,
                 isCheckoutInProgress = false,
-                checkoutReady = null,
+                showUpiAppPicker = false,
+                upiIntentReady = null,
                 showPaymentCancelled = false,
                 errorMessage = MSG_CHECKOUT_OPEN_FAIL,
                 infoMessage = null,
@@ -359,8 +445,8 @@ class SubscriptionViewModel(
     }
 
     /**
-     * Re-emits [lastCheckoutSession] so AppNavHost launches Cashfree again.
-     * @return true if a cached session was launched.
+     * Re-opens the UPI app picker for [lastCheckoutSession] (no new create-subscription).
+     * @return true if a cached session was shown.
      */
     private fun relaunchCachedCheckout(): Boolean {
         val cached = lastCheckoutSession ?: return false
@@ -372,18 +458,14 @@ class SubscriptionViewModel(
             it.copy(
                 isLoading = false,
                 isVerifying = false,
-                isCheckoutInProgress = true,
+                isCheckoutInProgress = false,
                 showPaymentCancelled = false,
                 errorMessage = null,
                 infoMessage = null,
-                // New instance so LaunchedEffect(checkoutReady) always re-runs after null consume.
-                checkoutReady = CheckoutSession(
-                    subscriptionId = cached.subscriptionId,
-                    subscriptionSessionId = cached.subscriptionSessionId,
-                ),
+                upiIntentReady = null,
+                showUpiAppPicker = true,
             )
         }
-        trackPaymentInitiated(cached.subscriptionSessionId)
         return true
     }
 
@@ -399,7 +481,8 @@ class SubscriptionViewModel(
                     isLoading = false,
                     isVerifying = false,
                     isCheckoutInProgress = false,
-                    checkoutReady = null,
+                    upiIntentReady = null,
+                    showUpiAppPicker = false,
                 )
             }
             return
@@ -414,12 +497,14 @@ class SubscriptionViewModel(
                             errorMessage = null,
                             infoMessage = null,
                             showPaymentCancelled = false,
+                            showUpiAppPicker = false,
+                            upiIntentReady = null,
                         )
                     }
                     verifyPremiumFromBackend(showSuccess = true)
                 }
                 "pending" -> {
-                    // Reopen existing checkout — do NOT verify-only (that blocked Cashfree).
+                    // Reopen UPI picker for cached session — do NOT verify-only.
                     if (relaunchCachedCheckout()) return
                     userCheckoutArmed = false
                     _uiState.update {
@@ -428,6 +513,8 @@ class SubscriptionViewModel(
                             isVerifying = false,
                             isCheckoutInProgress = false,
                             showPaymentCancelled = false,
+                            showUpiAppPicker = false,
+                            upiIntentReady = null,
                             errorMessage = MSG_SESSION_EXPIRED,
                             infoMessage = null,
                         )
@@ -441,6 +528,8 @@ class SubscriptionViewModel(
                             errorMessage = null,
                             infoMessage = MSG_ALREADY_EXISTS,
                             showPaymentCancelled = false,
+                            showUpiAppPicker = false,
+                            upiIntentReady = null,
                         )
                     }
                     refreshStatus()
@@ -458,6 +547,8 @@ class SubscriptionViewModel(
                     isLoading = false,
                     isCheckoutInProgress = false,
                     showPaymentCancelled = false,
+                    showUpiAppPicker = false,
+                    upiIntentReady = null,
                     errorMessage = MSG_SESSION_INCOMPLETE,
                 )
             }
@@ -470,20 +561,19 @@ class SubscriptionViewModel(
         )
         lastCheckoutSession = session
 
-        // Lock Continue until Verify / Failure / launch fail (AppNavHost launches SDK next).
-        // ignoreVerifyUntilNextCheckout stays false from armCheckoutForUserTap() only.
+        // Show UPI picker; Intent launches only after the user selects an app.
         _uiState.update {
             it.copy(
                 isLoading = false,
                 isVerifying = false,
-                isCheckoutInProgress = true,
+                isCheckoutInProgress = false,
                 showPaymentCancelled = false,
                 errorMessage = null,
                 infoMessage = null,
-                checkoutReady = session,
+                upiIntentReady = null,
+                showUpiAppPicker = true,
             )
         }
-        trackPaymentInitiated(session.subscriptionSessionId)
     }
 
     private fun observeCheckoutEvents() {
@@ -538,7 +628,8 @@ class SubscriptionViewModel(
                                 isLoading = false,
                                 isVerifying = false,
                                 isCheckoutInProgress = false,
-                                checkoutReady = null,
+                                showUpiAppPicker = false,
+                                upiIntentReady = null,
                                 showPaymentCancelled = false,
                                 errorMessage = null,
                                 infoMessage = null,
@@ -650,6 +741,7 @@ class SubscriptionViewModel(
                         it.copy(
                             isVerifying = false,
                             isLoading = false,
+                            infoMessage = null,
                         )
                     }
                     exitReason = "ignoreVerifyUntilNextCheckout attempt=$attempt"
@@ -679,7 +771,8 @@ class SubscriptionViewModel(
                                 isCheckoutInProgress = false,
                                 showPaymentCancelled = false,
                                 premiumUnlocked = showSuccess,
-                                infoMessage = null,
+                                // Only after backend confirms Premium (not on Verify alone).
+                                infoMessage = if (showSuccess) MSG_STATUS_PENDING else null,
                                 errorMessage = null,
                             )
                         }
@@ -711,16 +804,23 @@ class SubscriptionViewModel(
                     }
                     exitReason = "networkFail"
                 } else if (sawStatusResponse) {
+                    // Cashfree UPI Intent Verify also fires on recon onPending (cancel/reject
+                    // included). Do not set MSG_STATUS_PENDING without isPremium confirmation.
+                    // Confirmed payment still unlocks via isPremium → premiumUnlocked above.
                     _uiState.update {
                         it.copy(
                             isVerifying = false,
                             isLoading = false,
                             errorMessage = null,
-                            infoMessage = MSG_STATUS_PENDING,
+                            infoMessage = null,
                             showPaymentCancelled = false,
                         )
                     }
-                    exitReason = "pendingExhausted"
+                    exitReason = if (ignoreVerifyUntilNextCheckout) {
+                        "ignoreVerifyUntilNextCheckout pendingExhausted"
+                    } else {
+                        "pendingExhausted"
+                    }
                 } else {
                     _uiState.update {
                         it.copy(
@@ -811,6 +911,9 @@ class SubscriptionViewModel(
         private const val MSG_NETWORK = "Internet connect nahi hai."
         private const val MSG_VERIFYING = "Payment verify ho raha hai."
         private const val MSG_CHECKOUT_OPEN_FAIL = "Payment screen open nahi ho saki."
+        private const val MSG_NO_UPI_APP =
+            "UPI app nahi mila. PhonePe / Google Pay / Paytm install karke try karein."
+        /** Shown only after subscription-status confirms isPremium (never on Verify alone). */
         private const val MSG_STATUS_PENDING = "Payment mil gaya. Premium jaldi active ho jayega."
         private const val MSG_PHONE_MISSING = "Phone number nahi mila. Phir se login karein."
         private const val MSG_CREATE_FAIL = "Subscription start nahi ho saki. Phir try karein."

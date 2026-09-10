@@ -234,7 +234,7 @@ class AuthRepository(
         } catch (e: HttpRequestException) {
             Result.failure(AuthException(NETWORK_ERROR_MESSAGE))
         } catch (e: Exception) {
-            Result.failure(AuthException(e.message ?: NETWORK_ERROR_MESSAGE))
+            Result.failure(AuthException(authFailureMessage(e)))
         }
     }
 
@@ -295,21 +295,71 @@ class AuthRepository(
         } catch (e: HttpRequestException) {
             Result.failure(AuthException(NETWORK_ERROR_MESSAGE))
         } catch (e: Exception) {
-            Result.failure(AuthException(e.message ?: NETWORK_ERROR_MESSAGE))
+            Result.failure(AuthException(authFailureMessage(e)))
         }
     }
 
     private fun parseRestException(exception: RestException): AuthException {
         val raw = exception.error.trim()
-        if (raw.isEmpty()) {
+        if (raw.isEmpty() || isTechnicalNetworkMessage(raw)) {
             return AuthException(NETWORK_ERROR_MESSAGE)
         }
         return try {
             val envelope = json.decodeFromString(AuthApiEnvelope.serializer(), raw)
             AuthException(envelope.userMessage(), envelope.error?.code)
         } catch (_: Exception) {
-            AuthException(raw.takeIf { it.length < 200 } ?: NETWORK_ERROR_MESSAGE)
+            AuthException(
+                if (isTechnicalNetworkMessage(raw) || raw.length >= 200) {
+                    NETWORK_ERROR_MESSAGE
+                } else {
+                    raw
+                },
+            )
         }
+    }
+
+    private fun authFailureMessage(error: Throwable): String {
+        return if (isNetworkOrTimeoutFailure(error) ||
+            isTechnicalNetworkMessage(error.message.orEmpty())
+        ) {
+            NETWORK_ERROR_MESSAGE
+        } else {
+            error.message?.takeIf { it.isNotBlank() && it.length < 120 } ?: NETWORK_ERROR_MESSAGE
+        }
+    }
+
+    private fun isNetworkOrTimeoutFailure(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            val name = current.javaClass.name.lowercase()
+            val msg = current.message.orEmpty().lowercase()
+            if (current is HttpRequestException ||
+                name.contains("httprequesttimeoutexception") ||
+                name.contains("connecttimeoutexception") ||
+                name.contains("sockettimeoutexception") ||
+                name.contains("unknownhostexception") ||
+                name.contains("connectexception") ||
+                msg.contains("timeout") ||
+                msg.contains("timed out") ||
+                msg.contains("unable to resolve host") ||
+                msg.contains("failed to connect") ||
+                msg.contains("network is unreachable")
+            ) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
+    }
+
+    private fun isTechnicalNetworkMessage(raw: String): Boolean {
+        val msg = raw.lowercase()
+        return msg.contains("request timeout") ||
+            msg.contains("request_timeout") ||
+            msg.contains("url=") ||
+            msg.contains("supabase.co") ||
+            msg.contains("http://") ||
+            msg.contains("https://")
     }
 
     private fun AuthApiEnvelope.userMessage(): String {
@@ -333,7 +383,8 @@ class AuthRepository(
         private const val FUNCTION_CREATE_PROFILE = "create-profile"
         private const val FUNCTION_UPDATE_PROFILE = "update-profile"
         private const val FUNCTION_UPLOAD_PROFILE_PHOTO = "upload-profile-photo"
-        private const val NETWORK_ERROR_MESSAGE = "Network error. Please check your connection."
+        private const val NETWORK_ERROR_MESSAGE =
+            "Internet connection check karein aur dobara try karein."
     }
 }
 

@@ -1,5 +1,7 @@
 package com.apnipost.app.features.subscription.presentation
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,8 +13,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,16 +78,20 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apnipost.app.R
 import com.apnipost.app.core.theme.ApniPostTheme
+import com.apnipost.app.features.subscription.checkout.CashfreeSubscriptionCheckout
+import com.apnipost.app.features.subscription.checkout.InstalledUpiApp
 import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.PI
+
 // Reference design palette (subscription screen only).
 private val ScreenBg = Color(0xFFF5F7FB)
 private val TextPrimary = Color(0xFF1A1F36)
@@ -109,6 +120,9 @@ fun SubscriptionScreen(
     @Suppress("UNUSED_PARAMETER") onStatusCheckClick: () -> Unit = {},
     onRetryPaymentClick: () -> Unit = {},
     onNotNowClick: () -> Unit = {},
+    onUpiAppSelected: (packageName: String) -> Unit = {},
+    onUpiPickerDismissed: () -> Unit = {},
+    onNoUpiAppsAvailable: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -119,18 +133,23 @@ fun SubscriptionScreen(
     }
 
     val showCancelModal = uiState.showPaymentCancelled && !uiState.isPremium
-    val isBusy = uiState.isLoading || uiState.isVerifying || uiState.isCheckoutInProgress
+    val isBusy = uiState.isLoading ||
+        uiState.isVerifying ||
+        uiState.isCheckoutInProgress ||
+        uiState.showUpiAppPicker
 
     LaunchedEffect(
         isBusy,
         uiState.isLoading,
         uiState.isVerifying,
         uiState.isCheckoutInProgress,
+        uiState.showUpiAppPicker,
     ) {
         SubscriptionPaymentDebug.log(
             "UI isBusy=$isBusy " +
                 "(isLoading=${uiState.isLoading} isVerifying=${uiState.isVerifying} " +
                 "isCheckoutInProgress=${uiState.isCheckoutInProgress} " +
+                "showUpiPicker=${uiState.showUpiAppPicker} " +
                 "showCancelModal=$showCancelModal)",
         )
     }
@@ -198,6 +217,15 @@ fun SubscriptionScreen(
                 isBusy = isBusy,
                 onContinueClick = onContinueClick,
                 modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        if (uiState.showUpiAppPicker && !uiState.isPremium) {
+            UpiAppPickerOverlay(
+                onAppSelected = onUpiAppSelected,
+                onDismiss = onUpiPickerDismissed,
+                onNoUpiAppsAvailable = onNoUpiAppsAvailable,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -697,6 +725,188 @@ private fun StatusBanner(message: String, isError: Boolean) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun UpiAppPickerOverlay(
+    onAppSelected: (packageName: String) -> Unit,
+    onDismiss: () -> Unit,
+    onNoUpiAppsAvailable: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<InstalledUpiApp>?>(null) }
+    var selectedPackage by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        var active = true
+        CashfreeSubscriptionCheckout.fetchInstalledUpiApps(context) { installed ->
+            if (!active) return@fetchInstalledUpiApps
+            if (installed.isEmpty()) {
+                onNoUpiAppsAvailable()
+            } else {
+                apps = installed
+            }
+        }
+        onDispose { active = false }
+    }
+
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.45f))
+            .navigationBarsPadding()
+            .statusBarsPadding(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = Color.White,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                Text(
+                    text = "UPI ऐप चुनें",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "भुगतान पूरा करने के लिए अपना UPI ऐप चुनें",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                when (val list = apps) {
+                    null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = BrandBlue,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            list.forEachIndexed { index, app ->
+                                UpiAppRow(
+                                    app = app,
+                                    enabled = selectedPackage == null,
+                                    onClick = {
+                                        if (selectedPackage != null) return@UpiAppRow
+                                        selectedPackage = app.packageName
+                                        onAppSelected(app.packageName)
+                                    },
+                                )
+                                if (index != list.lastIndex) {
+                                    HorizontalDivider(color = DividerColor, thickness = 1.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(CtaShape)
+                        .border(1.5.dp, BrandBlue.copy(alpha = 0.25f), CtaShape)
+                        .clickable(enabled = selectedPackage == null) { onDismiss() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "रद्द करें",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpiAppRow(
+    app: InstalledUpiApp,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val iconBitmap = remember(app.iconBase64) {
+        runCatching {
+            if (app.iconBase64.isBlank()) return@runCatching null
+            val bytes = Base64.decode(app.iconBase64, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(IconCircleBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = app.displayName.take(1).uppercase(),
+                    color = BrandBlue,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = app.displayName,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = TextSecondary.copy(alpha = 0.55f),
+            modifier = Modifier.size(22.dp),
         )
     }
 }

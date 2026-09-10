@@ -239,9 +239,52 @@ class AuthViewModel(
     }
 
     private fun Throwable?.toUserMessage(): String {
-        return (this as? AuthException)?.message
+        val message = (this as? AuthException)?.message
             ?: this?.message
-            ?: "Something went wrong. Please try again."
+            ?: return "Something went wrong. Please try again."
+        if (isOfflineOrNetworkFailure(message, this)) {
+            return NETWORK_USER_MESSAGE
+        }
+        // Never surface raw HTTP/URL/timeout traces on auth screens.
+        if (message.contains("http", ignoreCase = true) ||
+            message.contains("supabase", ignoreCase = true) ||
+            message.contains("request_timeout", ignoreCase = true) ||
+            message.contains("url=", ignoreCase = true)
+        ) {
+            return NETWORK_USER_MESSAGE
+        }
+        if (message.length > 120) {
+            return "Something went wrong. Please try again."
+        }
+        return message
+    }
+
+    private fun isOfflineOrNetworkFailure(message: String, error: Throwable?): Boolean {
+        val parts = buildList {
+            add(message)
+            error?.javaClass?.simpleName?.let { add(it) }
+            error?.cause?.message?.let { add(it) }
+            error?.cause?.javaClass?.simpleName?.let { add(it) }
+        }
+        val haystack = parts.joinToString(" ").lowercase()
+        return haystack.contains("unable to resolve host") ||
+            haystack.contains("no address associated with hostname") ||
+            haystack.contains("unknownhost") ||
+            haystack.contains("failed to connect") ||
+            haystack.contains("network is unreachable") ||
+            haystack.contains("network error") ||
+            haystack.contains("timeout") ||
+            haystack.contains("timed out") ||
+            haystack.contains("connection reset") ||
+            haystack.contains("connection refused") ||
+            haystack.contains("socketexception") ||
+            haystack.contains("connectexception") ||
+            haystack.contains("httprequesttimeoutexception")
+    }
+
+    companion object {
+        private const val NETWORK_USER_MESSAGE =
+            "Internet connection check karein aur dobara try karein."
     }
 
     class Factory(

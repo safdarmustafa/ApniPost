@@ -433,9 +433,9 @@ fun AppNavHost() {
             )
             val uiState by subscriptionViewModel.uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(uiState.checkoutReady) {
-                val checkout = uiState.checkoutReady ?: return@LaunchedEffect
-                subscriptionViewModel.consumeCheckoutReady()
+            LaunchedEffect(uiState.upiIntentReady) {
+                val launch = uiState.upiIntentReady ?: return@LaunchedEffect
+                subscriptionViewModel.consumeUpiIntentReady()
                 val host = activity
                 if (host == null) {
                     subscriptionViewModel.onCheckoutLaunchFailed(
@@ -443,10 +443,11 @@ fun AppNavHost() {
                     )
                     return@LaunchedEffect
                 }
-                CashfreeSubscriptionCheckout.launch(
+                CashfreeSubscriptionCheckout.launchUpiIntent(
                     activity = host,
-                    subscriptionId = checkout.subscriptionId,
-                    subscriptionSessionId = checkout.subscriptionSessionId,
+                    subscriptionId = launch.subscriptionId,
+                    subscriptionSessionId = launch.subscriptionSessionId,
+                    upiAppPackageName = launch.upiAppPackageName,
                 ).onFailure { error ->
                     subscriptionViewModel.onCheckoutLaunchFailed(
                         error.message ?: "पेमेंट स्क्रीन नहीं खुल सकी।",
@@ -492,6 +493,9 @@ fun AppNavHost() {
                 onStatusCheckClick = subscriptionViewModel::onStatusCheckClick,
                 onRetryPaymentClick = subscriptionViewModel::onRetryPaymentClick,
                 onNotNowClick = subscriptionViewModel::onNotNowClick,
+                onUpiAppSelected = subscriptionViewModel::onUpiAppSelected,
+                onUpiPickerDismissed = subscriptionViewModel::onUpiPickerDismissed,
+                onNoUpiAppsAvailable = subscriptionViewModel::onNoUpiAppsAvailable,
             )
         }
 
