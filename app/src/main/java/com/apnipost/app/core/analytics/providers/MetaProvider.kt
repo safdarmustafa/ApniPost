@@ -62,6 +62,7 @@ class MetaProvider : AnalyticsProvider {
                 // Meta Standard Event: Login
                 try {
                     appEvents.logEvent(META_EVENT_LOGIN)
+                    appEvents.flush()
                 } catch (_: Exception) {
                 }
             }
@@ -73,6 +74,7 @@ class MetaProvider : AnalyticsProvider {
                 }
                 try {
                     appEvents.logEvent(AppEventsConstants.EVENT_NAME_VIEWED_CONTENT, params)
+                    appEvents.flush()
                 } catch (_: Exception) {
                 }
             }
@@ -86,6 +88,7 @@ class MetaProvider : AnalyticsProvider {
                         DEFAULT_CHECKOUT_VALUE,
                         params,
                     )
+                    appEvents.flush()
                 } catch (_: Exception) {
                 }
             }
@@ -100,6 +103,7 @@ class MetaProvider : AnalyticsProvider {
                         Currency.getInstance(META_CURRENCY_INR),
                         params,
                     )
+                    appEvents.flush()
                 } catch (_: Exception) {
                 }
             }
