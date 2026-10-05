@@ -58,6 +58,13 @@ private const val MinBufferMs = 5_000
 private const val MaxBufferMs = 15_000
 
 /**
+ * Hard cap on buffered bytes per player. Feed videos can be 1080p60 at ~38 Mbps,
+ * where 15s of buffer is ~70MB; with prev/current/next players alive that alone
+ * exhausted the heap. 16MB is still the full 15s for typical (~5 Mbps) videos.
+ */
+private const val TargetBufferBytes = 16 * 1024 * 1024
+
+/**
  * Ensures only one Home-feed video plays at a time.
  */
 internal object FeedVideoPlaybackCoordinator {
@@ -98,12 +105,14 @@ internal object FeedVideoPlaybackCoordinator {
 fun FeedVideoPlayer(
     mediaUrl: String,
     modifier: Modifier = Modifier,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isInViewport by remember { mutableStateOf(false) }
     var shouldPrebuffer by remember { mutableStateOf(true) }
+    var hasBeenOnScreen by remember { mutableStateOf(false) }
     var isLifecycleStarted by remember {
         mutableStateOf(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
@@ -118,9 +127,13 @@ fun FeedVideoPlayer(
                 BufferForPlaybackMs,
                 BufferForPlaybackAfterRebufferMs,
             )
+            .setTargetBufferBytes(TargetBufferBytes)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         ExoPlayer.Builder(context.applicationContext)
             .setLoadControl(loadControl)
+            // Shared with branded export so the video is only downloaded once.
+            .setMediaSourceFactory(FeedMediaCache.mediaSourceFactory(context))
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(mediaUrl))
@@ -130,21 +143,15 @@ fun FeedVideoPlayer(
             }
     }
 
-    // Warm local source cache for branded export — does not change ExoPlayer URI.
-    LaunchedEffect(mediaUrl) {
-        runCatching {
-            LocalSourceMediaCache.getOrFetch(
-                context = context.applicationContext,
-                mediaUrl = mediaUrl,
-                extension = "mp4",
-            )
-        }
-    }
-
-    // Keep preparing/buffering when nearly on-screen; autoplay only when active.
-    LaunchedEffect(shouldPrebuffer, isInViewport, isLifecycleStarted, exoPlayer) {
+    // Keep preparing/buffering when nearly on-screen; autoplay only when this is
+    // the settled feed page and it is actually on screen.
+    LaunchedEffect(shouldPrebuffer, isInViewport, isActive, isLifecycleStarted, exoPlayer) {
         when {
-            isInViewport && isLifecycleStarted -> {
+            isActive && isInViewport && isLifecycleStarted -> {
+                hasBeenOnScreen = true
+                if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                    exoPlayer.prepare()
+                }
                 FeedVideoPlaybackCoordinator.requestPlay(exoPlayer)
             }
             shouldPrebuffer && isLifecycleStarted -> {
@@ -161,6 +168,16 @@ fun FeedVideoPlayer(
                     exoPlayer.pause()
                 }
                 FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
+                // A video the user already scrolled past: free its decoder now,
+                // on the playback thread. Otherwise release() on disposal blocks
+                // the main thread ~100-150ms mid-swipe while the codec shuts
+                // down. Scrolling back re-prepares from the disk cache. Upcoming
+                // (never shown) pages keep their prebuffer for instant start.
+                if (hasBeenOnScreen && isLifecycleStarted &&
+                    exoPlayer.playbackState != Player.STATE_IDLE
+                ) {
+                    exoPlayer.stop()
+                }
             }
         }
     }
@@ -264,17 +281,6 @@ fun FeedGifMedia(
             .build()
     }
 
-    // Warm local source for branded export; Coil display path unchanged.
-    LaunchedEffect(mediaUrl) {
-        runCatching {
-            LocalSourceMediaCache.getOrFetch(
-                context = context.applicationContext,
-                mediaUrl = mediaUrl,
-                extension = "gif",
-            )
-        }
-    }
-
     DisposableEffect(imageLoader) {
         onDispose { imageLoader.shutdown() }
     }
@@ -297,12 +303,14 @@ fun TemplateMediaRenderer(
     mediaUrl: String,
     mediaType: String,
     modifier: Modifier = Modifier,
+    isActive: Boolean = true,
 ) {
     when (mediaType.trim().lowercase()) {
         MediaType.VIDEO -> {
             FeedVideoPlayer(
                 mediaUrl = mediaUrl,
                 modifier = modifier,
+                isActive = isActive,
             )
         }
         MediaType.GIF -> {

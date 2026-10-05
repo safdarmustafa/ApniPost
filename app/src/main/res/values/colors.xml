@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="white">#FFFFFF</color>
+    <!-- Brand blue sampled from the ApniPost logo; splash assets are cut on it. -->
+    <color name="splash_background">#0F3D9E</color>
 </resources>

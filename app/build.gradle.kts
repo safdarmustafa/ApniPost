@@ -143,6 +143,10 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
+    // Shared on-disk cache: feed playback and branded export download each video once
+    implementation(libs.androidx.media3.datasource)
+    implementation(libs.androidx.media3.database)
+    implementation(libs.glide.gifdecoder)
 
     // Coroutines
     // Hindi: Async operations ke liye.

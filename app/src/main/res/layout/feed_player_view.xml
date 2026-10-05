@@ -4,6 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    app:player_layout_id="@layout/feed_player_content"
     app:resize_mode="zoom"
     app:surface_type="texture_view"
     app:use_controller="false" />

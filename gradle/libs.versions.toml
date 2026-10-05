@@ -24,6 +24,8 @@ coil = "3.3.0"
 
 # Media3 (ExoPlayer) for Home feed video
 media3 = "1.6.1"
+# Standalone GIF frame decoder (no Glide runtime) for GIF branded export
+glideGifDecoder = "4.16.0"
 
 # Supabase vesrions
 supabase = "3.2.6"
@@ -89,6 +91,9 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }
 androidx-media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref = "media3" }
+androidx-media3-datasource = { group = "androidx.media3", name = "media3-datasource", version.ref = "media3" }
+androidx-media3-database = { group = "androidx.media3", name = "media3-database", version.ref = "media3" }
+glide-gifdecoder = { group = "com.github.bumptech.glide", name = "gifdecoder", version.ref = "glideGifDecoder" }
 
 # Hilt
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }

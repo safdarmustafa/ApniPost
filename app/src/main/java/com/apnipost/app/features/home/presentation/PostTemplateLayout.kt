@@ -52,7 +52,6 @@ import coil3.compose.AsyncImagePainter
 import com.apnipost.app.R
 import com.apnipost.app.features.editor.presentation.centerCropToSquare
 import com.apnipost.app.features.editor.presentation.decodeProfile
-import com.apnipost.app.features.editor.presentation.decodeRemoteUrl
 import com.apnipost.app.features.editor.presentation.drawCenterCrop
 import com.apnipost.app.features.editor.presentation.typefaceForWeight
 import com.apnipost.app.features.home.data.model.MediaType
@@ -116,6 +115,7 @@ fun PostTemplateCard(
     onGeometryMeasured: (PostTemplateGeometry) -> Unit,
     modifier: Modifier = Modifier,
     mediaType: String = MediaType.IMAGE,
+    isActive: Boolean = true,
 ) {
     val density = LocalDensity.current
     var cardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -142,6 +142,7 @@ fun PostTemplateCard(
         TemplateMediaRenderer(
             mediaUrl = templateImageUrl,
             mediaType = mediaType,
+            isActive = isActive,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -274,8 +275,12 @@ internal const val PostTemplateExportWidthPx = ExportWidthPx
  * Every position comes from [geometry], which the on-screen card measured, so
  * the exported image is a scaled copy of the Home preview rather than a second
  * layout implementation.
+ *
+ * Images load through Coil (disk-cached from the preview, downsampled to the
+ * export size) so a tap needs no re-download and never decodes full resolution.
+ * Throws when the template image cannot be loaded rather than exporting a blank.
  */
-fun renderPostTemplateBitmap(
+suspend fun renderPostTemplateBitmap(
     context: Context,
     templateImageUrl: String,
     profileImageModel: Any,
@@ -285,34 +290,41 @@ fun renderPostTemplateBitmap(
 ): Bitmap {
     val canvasWidth = width.toFloat()
     val canvasHeight = (canvasWidth * geometry.heightFactor).roundToInt()
-    val output = Bitmap.createBitmap(width, canvasHeight, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(output)
 
-    val template = decodeRemoteUrl(templateImageUrl)
-    if (template == null) {
-        canvas.drawColor(0xFF888888.toInt())
-    } else {
-        drawCenterCrop(canvas, template, canvasWidth, canvasHeight.toFloat())
-        template.recycle()
-    }
-
-    drawPostTemplateOverlay(
-        canvas = canvas,
-        canvasWidth = canvasWidth,
-        geometry = geometry,
+    val template = loadExportTemplateBitmap(
         context = context,
-        profileImageModel = profileImageModel,
-        displayName = displayName,
-    )
+        url = templateImageUrl,
+        width = width,
+        height = canvasHeight,
+    ) ?: error("Unable to load template image")
+    val profile = loadExportProfileBitmap(context, profileImageModel)
 
-    return output
+    try {
+        val output = Bitmap.createBitmap(width, canvasHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        drawCenterCrop(canvas, template, canvasWidth, canvasHeight.toFloat())
+        drawPostTemplateOverlay(
+            canvas = canvas,
+            canvasWidth = canvasWidth,
+            geometry = geometry,
+            context = context,
+            profileImageModel = profileImageModel,
+            displayName = displayName,
+            preloadedProfile = profile,
+            profilePreloaded = true,
+        )
+        return output
+    } finally {
+        template.recycle()
+        profile?.recycle()
+    }
 }
 
 /**
  * Transparent overlay only (profile photo + name) using the measured geometry from
  * [PostTemplateCard]. Reused by image bitmap export and video / GIF burn-in.
  */
-internal fun renderPostTemplateOverlayBitmap(
+internal suspend fun renderPostTemplateOverlayBitmap(
     context: Context,
     profileImageModel: Any,
     displayName: String,
@@ -321,17 +333,24 @@ internal fun renderPostTemplateOverlayBitmap(
 ): Bitmap {
     val canvasWidth = width.toFloat()
     val canvasHeight = (canvasWidth * geometry.heightFactor).roundToInt()
-    val output = Bitmap.createBitmap(width, canvasHeight, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(output)
-    drawPostTemplateOverlay(
-        canvas = canvas,
-        canvasWidth = canvasWidth,
-        geometry = geometry,
-        context = context,
-        profileImageModel = profileImageModel,
-        displayName = displayName,
-    )
-    return output
+    val profile = loadExportProfileBitmap(context, profileImageModel)
+    try {
+        val output = Bitmap.createBitmap(width, canvasHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        drawPostTemplateOverlay(
+            canvas = canvas,
+            canvasWidth = canvasWidth,
+            geometry = geometry,
+            context = context,
+            profileImageModel = profileImageModel,
+            displayName = displayName,
+            preloadedProfile = profile,
+            profilePreloaded = true,
+        )
+        return output
+    } finally {
+        profile?.recycle()
+    }
 }
 
 /**
@@ -345,12 +364,20 @@ internal fun drawPostTemplateOverlay(
     context: Context,
     profileImageModel: Any,
     displayName: String,
+    preloadedProfile: Bitmap? = null,
+    profilePreloaded: Boolean = preloadedProfile != null,
 ) {
     val photoSize = canvasWidth * geometry.photoSize
     val photoLeft = canvasWidth * geometry.photoLeft
     val photoTop = canvasWidth * geometry.photoTop
     val photoRect = RectF(photoLeft, photoTop, photoLeft + photoSize, photoTop + photoSize)
-    val profile = decodeProfile(context, profileImageModel)
+    // Caller owns [preloadedProfile]; only recycle what is decoded here. When the
+    // caller already tried loading, a null result means "no photo", not "decode".
+    val profile = if (profilePreloaded) {
+        preloadedProfile
+    } else {
+        decodeProfile(context, profileImageModel)
+    }
     if (profile != null) {
         drawCircularPhoto(
             canvas = canvas,
@@ -359,7 +386,7 @@ internal fun drawPostTemplateOverlay(
             borderWidth = canvasWidth * geometry.photoBorderWidth,
             borderColor = geometry.photoBorderColorArgb,
         )
-        profile.recycle()
+        if (profile !== preloadedProfile) profile.recycle()
     }
 
     val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

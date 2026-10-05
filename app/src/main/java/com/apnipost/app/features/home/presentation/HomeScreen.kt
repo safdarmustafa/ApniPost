@@ -10,24 +10,19 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -35,19 +30,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.ExpandCircleDown
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,9 +54,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -67,29 +65,42 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -108,19 +119,41 @@ import com.apnipost.app.features.editor.presentation.saveBitmapToMediaStore
 import com.apnipost.app.features.home.data.model.Category
 import com.apnipost.app.features.home.data.model.MediaType
 import com.apnipost.app.features.home.data.model.Post
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Same threshold as Home feed video autoplay (≥50% visible ⇒ actively viewed). */
 private const val PostViewedVisibilityFraction = 0.5f
 private val CategoryChipSpacing = 8.dp
+
+/** Category chips wrap onto this many rows; the rest move into the More sheet. */
+private const val CategoryMaxLines = 2
 private val CategoryChipHeight = 32.dp
 private const val HomeExportLogTag = "ApniPostExport"
+private const val GeometryWaitTimeoutMs = 1_500L
+
+/** Pages kept composed on each side of the current post (preloads next/previous). */
+private const val FeedBeyondViewportPageCount = 1
+
+/** How long a post must stay on screen before its background export starts. */
+private const val BackgroundExportSettleMs = 1_500L
+
+/** Fraction of a page a slow drag must cover before release moves to the next post. */
+private const val FeedPageSnapThreshold = 0.3f
+private val ActionButtonIconSize = 22.dp
+private val ActionButtonHeight = 64.dp
+private val ActionButtonCorner = 14.dp
+private val ActionButtonSpacing = 10.dp
+private val ActionButtonBorderWidth = 1.5.dp
 private val ChipSelectionAnimMillis = 180
 private val CategoryChipShape = RoundedCornerShape(percent = 50)
 private val MoreSheetTopCorner = 28.dp
@@ -133,7 +166,10 @@ private val HomeSurface = Color.White
 private val HomeOnSurface = Color(0xFF0F172B)
 private val HomeOnSurfaceMuted = Color(0xFF64748B)
 /** Official WhatsApp brand green — Share button only. */
-private val HomeWhatsAppGreen = Color(0xFF25D366)
+private val HomeShareGreenBrush = Brush.verticalGradient(
+    listOf(Color(0xFF4CBB47), Color(0xFF2E9634)),
+)
+private val HomeActionNeutralBorder = Color(0xFFC5CBD6)
 
 /**
  * Home is the only working screen (Crafto-style).
@@ -210,6 +246,8 @@ fun HomeScreen(
     }
     var showPhotoSheet by rememberSaveable { mutableStateOf(false) }
     var showMoreSheet by rememberSaveable { mutableStateOf(false) }
+    // Home chips that did not fit the two category rows; shown first in More.
+    var overflowHomeCategories by remember { mutableStateOf(emptyList<Category>()) }
     var selectedUserPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val photoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -217,6 +255,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    // One Share/Download at a time: repeated taps would stack full exports in memory.
+    var activeExport by remember { mutableStateOf<HomeExportState?>(null) }
 
     // Revert optimistic local preview and show a Snackbar on upload failure.
     LaunchedEffect(photoUploadError) {
@@ -325,6 +365,7 @@ fun HomeScreen(
     }
 
     fun downloadPost(post: Post, geometry: PostTemplateGeometry?) {
+        if (activeExport != null) return
         if (geometry == null) {
             Toast.makeText(
                 context,
@@ -334,77 +375,84 @@ fun HomeScreen(
             return
         }
         val measuredGeometry = geometry
+        activeExport = HomeExportState(post.id, HomeExportAction.Download)
         scope.launch {
-            val mediaType = post.mediaType.trim().lowercase()
-            val success = withContext(Dispatchers.IO) {
-                runCatching {
-                    val profileModel: Any = selectedUserPhotoUri
-                        ?: sessionProfilePhotoUri
-                        ?: R.drawable.profile_dummy
-                    when (mediaType) {
-                        MediaType.VIDEO, MediaType.GIF -> {
-                            val profileKey = VisibleBrandedExportCache.profileKey(
-                                localPhotoUri = selectedUserPhotoUri,
-                                sessionProfilePhotoUri = sessionProfilePhotoUri,
-                            )
-                            VisibleBrandedExportCache.pin(post.id)
-                            try {
-                                val exported = VisibleBrandedExportCache.getOrExport(
+            try {
+                val mediaType = post.mediaType.trim().lowercase()
+                val success = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val profileModel: Any = selectedUserPhotoUri
+                            ?: sessionProfilePhotoUri
+                            ?: R.drawable.profile_dummy
+                        when (mediaType) {
+                            MediaType.VIDEO, MediaType.GIF -> {
+                                val profileKey = VisibleBrandedExportCache.profileKey(
+                                    localPhotoUri = selectedUserPhotoUri,
+                                    sessionProfilePhotoUri = sessionProfilePhotoUri,
+                                )
+                                VisibleBrandedExportCache.pin(post.id)
+                                try {
+                                    val exported = VisibleBrandedExportCache.getOrExport(
+                                        context = context,
+                                        post = post,
+                                        profileImageModel = profileModel,
+                                        displayName = resolvedDisplayName,
+                                        profileKey = profileKey,
+                                        geometry = measuredGeometry,
+                                        userInitiated = true,
+                                    )
+                                    saveExportedMp4ToGallery(
+                                        context = context,
+                                        sourceFile = exported,
+                                        displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
+                                    )
+                                } finally {
+                                    VisibleBrandedExportCache.unpin(post.id)
+                                }
+                            }
+                            else -> {
+                                val bitmap = renderPostTemplateBitmap(
                                     context = context,
-                                    post = post,
+                                    templateImageUrl = post.mediaUrl,
                                     profileImageModel = profileModel,
                                     displayName = resolvedDisplayName,
-                                    profileKey = profileKey,
                                     geometry = measuredGeometry,
                                 )
-                                saveExportedMp4ToGallery(
+                                saveBitmapToMediaStore(
                                     context = context,
-                                    sourceFile = exported,
+                                    bitmap = bitmap,
                                     displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
                                 )
-                            } finally {
-                                VisibleBrandedExportCache.unpin(post.id)
+                                bitmap.recycle()
                             }
                         }
-                        else -> {
-                            val bitmap = renderPostTemplateBitmap(
-                                context = context,
-                                templateImageUrl = post.mediaUrl,
-                                profileImageModel = profileModel,
-                                displayName = resolvedDisplayName,
-                                geometry = measuredGeometry,
-                            )
-                            saveBitmapToMediaStore(
-                                context = context,
-                                bitmap = bitmap,
-                                displayName = "ApniPost_${post.id}_${System.currentTimeMillis()}",
-                            )
-                            bitmap.recycle()
-                        }
-                    }
-                }.onFailure { error ->
-                    Log.e(HomeExportLogTag, "Download export failed for post=${post.id}", error)
-                }.isSuccess
-            }
-            val message = if (success) {
-                when (mediaType) {
-                    MediaType.VIDEO -> context.getString(R.string.home_download_success_video)
-                    MediaType.GIF -> context.getString(R.string.home_download_success_gif)
-                    else -> context.getString(R.string.home_download_success_image)
+                    }.onFailure { error ->
+                        Log.e(HomeExportLogTag, "Download export failed for post=${post.id}", error)
+                    }.isSuccess
                 }
-            } else {
-                context.getString(R.string.home_download_failed)
+                val message = if (success) {
+                    when (mediaType) {
+                        MediaType.VIDEO -> context.getString(R.string.home_download_success_video)
+                        MediaType.GIF -> context.getString(R.string.home_download_success_gif)
+                        else -> context.getString(R.string.home_download_success_image)
+                    }
+                } else {
+                    context.getString(R.string.home_download_failed)
+                }
+                if (success) {
+                    AnalyticsManager.track(
+                        AnalyticsEvent.DownloadSuccess(mediaType = mediaType),
+                    )
+                }
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            } finally {
+                activeExport = null
             }
-            if (success) {
-                AnalyticsManager.track(
-                    AnalyticsEvent.DownloadSuccess(mediaType = mediaType),
-                )
-            }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 
     fun sharePostToWhatsApp(post: Post, geometry: PostTemplateGeometry?) {
+        if (activeExport != null) return
         val whatsappInstalled = runCatching {
             context.packageManager.getPackageInfo("com.whatsapp", 0)
             true
@@ -430,94 +478,108 @@ fun HomeScreen(
         val measuredGeometry = geometry
 
         val mediaType = post.mediaType.trim().lowercase()
+        activeExport = HomeExportState(post.id, HomeExportAction.Share)
         scope.launch {
-            val sharePayload = withContext(Dispatchers.IO) {
-                runCatching {
-                    val profileModel: Any = selectedUserPhotoUri
-                        ?: sessionProfilePhotoUri
-                        ?: R.drawable.profile_dummy
-                    when (mediaType) {
-                        MediaType.VIDEO, MediaType.GIF -> {
-                            val profileKey = VisibleBrandedExportCache.profileKey(
-                                localPhotoUri = selectedUserPhotoUri,
-                                sessionProfilePhotoUri = sessionProfilePhotoUri,
-                            )
-                            VisibleBrandedExportCache.pin(post.id)
-                            try {
-                                val exported = VisibleBrandedExportCache.getOrExport(
+            try {
+                val sharePayload = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val profileModel: Any = selectedUserPhotoUri
+                            ?: sessionProfilePhotoUri
+                            ?: R.drawable.profile_dummy
+                        when (mediaType) {
+                            MediaType.VIDEO, MediaType.GIF -> {
+                                val profileKey = VisibleBrandedExportCache.profileKey(
+                                    localPhotoUri = selectedUserPhotoUri,
+                                    sessionProfilePhotoUri = sessionProfilePhotoUri,
+                                )
+                                VisibleBrandedExportCache.pin(post.id)
+                                try {
+                                    val exported = VisibleBrandedExportCache.getOrExport(
+                                        context = context,
+                                        post = post,
+                                        profileImageModel = profileModel,
+                                        displayName = resolvedDisplayName,
+                                        profileKey = profileKey,
+                                        geometry = measuredGeometry,
+                                        userInitiated = true,
+                                    )
+                                    // WhatsApp reads the file after we return; share a
+                                    // stable copy so cache trims can never pull it away.
+                                    cacheExportedMp4ForShare(
+                                        context = context,
+                                        sourceFile = exported,
+                                        fileBaseName = "whatsapp_share_${post.id}",
+                                    )
+                                } finally {
+                                    VisibleBrandedExportCache.unpin(post.id)
+                                }
+                            }
+                            else -> {
+                                val bitmap = renderPostTemplateBitmap(
                                     context = context,
-                                    post = post,
+                                    templateImageUrl = post.mediaUrl,
                                     profileImageModel = profileModel,
                                     displayName = resolvedDisplayName,
-                                    profileKey = profileKey,
                                     geometry = measuredGeometry,
                                 )
-                                // Reuse branded cache file directly — no extra copy.
-                                // Delayed unpin keeps the file readable for WhatsApp.
-                                VisibleBrandedExportCache.unpinLater(post.id)
-                                fileProviderUriForMp4(context, exported)
-                            } catch (t: Throwable) {
-                                VisibleBrandedExportCache.unpin(post.id)
-                                throw t
+                                // JPEG encodes ~10x faster than PNG and is far smaller for WhatsApp.
+                                val file = File(context.cacheDir, "whatsapp_share_${post.id}.jpg")
+                                try {
+                                    FileOutputStream(file).use { stream ->
+                                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)) {
+                                            error("Unable to compress share image")
+                                        }
+                                    }
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file,
+                                )
+                                uri to "image/jpeg"
                             }
                         }
-                        else -> {
-                            val bitmap = renderPostTemplateBitmap(
-                                context = context,
-                                templateImageUrl = post.mediaUrl,
-                                profileImageModel = profileModel,
-                                displayName = resolvedDisplayName,
-                                geometry = measuredGeometry,
-                            )
-                            val file = File(context.cacheDir, "whatsapp_share_${post.id}.png")
-                            FileOutputStream(file).use { stream ->
-                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                            }
-                            bitmap.recycle()
-                            val uri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                file,
-                            )
-                            uri to "image/png"
-                        }
-                    }
-                }.onFailure { error ->
-                    Log.e(HomeExportLogTag, "WhatsApp export failed for post=${post.id}", error)
-                }.getOrNull()
-            }
+                    }.onFailure { error ->
+                        Log.e(HomeExportLogTag, "WhatsApp export failed for post=${post.id}", error)
+                    }.getOrNull()
+                }
 
-            if (sharePayload == null) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.home_download_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-                return@launch
-            }
+                if (sharePayload == null) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.home_download_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@launch
+                }
 
-            val (shareUri, mimeType) = sharePayload
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = if (mimeType.startsWith("video/")) "video/*" else mimeType
-                putExtra(Intent.EXTRA_STREAM, shareUri)
-                setPackage("com.whatsapp")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            runCatching {
-                context.startActivity(intent)
-            }.onSuccess {
-                AnalyticsManager.track(
-                    AnalyticsEvent.ShareSuccess(
-                        mediaType = mediaType,
-                        platform = AnalyticsConstants.Platform.WHATSAPP,
-                    ),
-                )
-            }.onFailure {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.home_whatsapp_not_installed),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                val (shareUri, mimeType) = sharePayload
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = if (mimeType.startsWith("video/")) "video/*" else mimeType
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    setPackage("com.whatsapp")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    context.startActivity(intent)
+                }.onSuccess {
+                    AnalyticsManager.track(
+                        AnalyticsEvent.ShareSuccess(
+                            mediaType = mediaType,
+                            platform = AnalyticsConstants.Platform.WHATSAPP,
+                        ),
+                    )
+                }.onFailure {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.home_whatsapp_not_installed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } finally {
+                activeExport = null
             }
         }
     }
@@ -546,7 +608,10 @@ fun HomeScreen(
                 categories = homeCategories,
                 selectedCategory = selectedCategoryModel,
                 onCategoryClick = { onCategorySelected(it.name) },
-                onMoreClick = { showMoreSheet = true },
+                onMoreClick = { hidden ->
+                    overflowHomeCategories = hidden
+                    showMoreSheet = true
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -560,6 +625,7 @@ fun HomeScreen(
                 onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
                 displayName = resolvedDisplayName,
                 changePhotoEnabled = !isUploadingPhoto,
+                activeExport = activeExport,
                 onWhatsappShareClick = { post, geometry -> sharePostToWhatsApp(post, geometry) },
                 onDownloadClick = { post, geometry -> downloadPost(post, geometry) },
                 onChangeYourPhotoClick = {
@@ -625,7 +691,7 @@ fun HomeScreen(
             dragHandle = { BottomSheetDefaults.DragHandle() },
         ) {
             MoreCategoriesBottomSheetContent(
-                categories = moreCategories,
+                categories = overflowHomeCategories + moreCategories,
                 selectedCategory = selectedCategoryModel,
                 onCategoryClick = { category ->
                     onCategorySelected(category.name)
@@ -696,7 +762,7 @@ private fun MoreCategoriesBottomSheetContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = "More Categories",
+            text = stringResource(R.string.home_more_categories),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = HomeDeepBlue,
@@ -712,7 +778,8 @@ private fun MoreCategoriesBottomSheetContent(
         ) {
             categories.forEach { category ->
                 HomeCategoryChip(
-                    label = category.name,
+                    label = categoryDisplayName(category.name),
+                    icon = categoryIcon(category.name),
                     selected = category.id == selectedCategory?.id,
                     onClick = { onCategoryClick(category) },
                 )
@@ -746,7 +813,8 @@ private fun HomeTopBar(
         ) {
             Text(
                 text = stringResource(R.string.app_name),
-                color = HomeDeepBlue,
+                // Same blue as the Download button.
+                color = HomeAccentBlue,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -774,38 +842,143 @@ private fun HomeTopBar(
     }
 }
 
+/**
+ * Category chips wrapped onto at most [CategoryMaxLines] rows, always ending in
+ * the "More" chip. Home categories that do not fit are not dropped: they are
+ * handed to [onMoreClick] and listed first in the More sheet.
+ */
 @Composable
 private fun CategorySection(
     categories: List<Category>,
     selectedCategory: Category?,
     onCategoryClick: (Category) -> Unit,
-    onMoreClick: () -> Unit,
+    onMoreClick: (hiddenHomeCategories: List<Category>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isMoreSelected = selectedCategory != null && !selectedCategory.showOnHome
-    LazyRow(
-        modifier = modifier.padding(vertical = 8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(CategoryChipSpacing),
-        verticalAlignment = Alignment.CenterVertically,
+    var visibleCount by remember(categories) { mutableIntStateOf(categories.size) }
+    val isMoreSelected = selectedCategory != null &&
+        categories.take(visibleCount).none { it.id == selectedCategory.id }
+    CategoryChipFlow(
+        maxLines = CategoryMaxLines,
+        onVisibleCountChanged = { visibleCount = it },
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        items(
-            items = categories,
-            key = { it.id },
-        ) { category ->
-            HomeCategoryChip(
-                label = category.name,
-                selected = category.id == selectedCategory?.id,
-                onClick = { onCategoryClick(category) },
+        categories.forEach { category ->
+            key(category.id) {
+                HomeCategoryChip(
+                    label = categoryDisplayName(category.name),
+                    icon = categoryIcon(category.name),
+                    fillWidth = true,
+                    selected = category.id == selectedCategory?.id,
+                    onClick = { onCategoryClick(category) },
+                )
+            }
+        }
+        HomeCategoryChip(
+            label = stringResource(R.string.home_more),
+            selected = isMoreSelected,
+            onClick = { onMoreClick(categories.drop(visibleCount)) },
+            showDropdownArrow = true,
+            fillWidth = true,
+        )
+    }
+}
+
+/**
+ * Flow layout for chips: the last child is the "More" chip and is always shown,
+ * at the end of the last used row. Other children are placed in order until
+ * [maxLines] rows are full; the rest are not placed, and their count is reported
+ * through [onVisibleCountChanged].
+ *
+ * Rows that are full (the next chip did not fit) are justified: their chips
+ * share the leftover width, so rows run edge to edge without reordering chips.
+ */
+@Composable
+private fun CategoryChipFlow(
+    maxLines: Int,
+    onVisibleCountChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val maxWidth = constraints.maxWidth
+        val gap = CategoryChipSpacing.roundToPx()
+        val chipHeight = CategoryChipHeight.roundToPx()
+        // Plan with natural widths first; each chip is then measured exactly once.
+        val naturalWidths = measurables.map { it.maxIntrinsicWidth(chipHeight) }
+        val moreIndex = measurables.lastIndex
+        val moreWidth = naturalWidths[moreIndex]
+
+        val rows = mutableListOf(mutableListOf<Int>())
+        val fullRows = mutableSetOf<Int>()
+        fun rowWidth(row: List<Int>) = row.sumOf { naturalWidths[it] } + gap * (row.size - 1).coerceAtLeast(0)
+        fun reserveOn(line: Int) = if (line == maxLines - 1) gap + moreWidth else 0
+
+        var hiddenAny = false
+        for (index in 0 until moreIndex) {
+            var row = rows.last()
+            val start = if (row.isEmpty()) 0 else rowWidth(row) + gap
+            if (start + naturalWidths[index] + reserveOn(rows.lastIndex) > maxWidth && row.isNotEmpty()) {
+                fullRows += rows.lastIndex
+                if (rows.size == maxLines) {
+                    hiddenAny = true
+                    break
+                }
+                row = mutableListOf()
+                rows += row
+            }
+            if (row.isEmpty() && naturalWidths[index] + reserveOn(rows.lastIndex) > maxWidth &&
+                rows.size == maxLines
+            ) {
+                hiddenAny = true
+                break
+            }
+            row += index
+        }
+        val visibleCount = rows.sumOf { it.size }
+        // "More" ends the last row, or opens a new one if there is still a free row.
+        if (rows.last().isNotEmpty() &&
+            rowWidth(rows.last()) + gap + moreWidth > maxWidth &&
+            rows.size < maxLines
+        ) {
+            fullRows += rows.lastIndex
+            rows += mutableListOf<Int>()
+        }
+        rows.last() += moreIndex
+        if (hiddenAny) fullRows += rows.lastIndex
+        onVisibleCountChanged(visibleCount)
+
+        // Final widths: natural, plus an even share of the leftover in full rows.
+        val finalWidths = naturalWidths.toMutableList()
+        rows.forEachIndexed { line, row ->
+            if (line !in fullRows || row.isEmpty()) return@forEachIndexed
+            val extra = (maxWidth - rowWidth(row)).coerceAtLeast(0)
+            val share = extra / row.size
+            row.forEachIndexed { position, index ->
+                finalWidths[index] += share + if (position == row.lastIndex) extra % row.size else 0
+            }
+        }
+
+        val placeables = arrayOfNulls<Placeable>(measurables.size)
+        rows.flatten().forEach { index ->
+            placeables[index] = measurables[index].measure(
+                Constraints(
+                    minWidth = finalWidths[index].coerceAtMost(maxWidth),
+                    maxWidth = finalWidths[index].coerceAtMost(maxWidth),
+                ),
             )
         }
-        item(key = "more") {
-            HomeCategoryChip(
-                label = "More",
-                selected = isMoreSelected,
-                onClick = onMoreClick,
-                showDropdownArrow = true,
-            )
+        val rowHeight = rows.flatten().maxOf { placeables[it]!!.height }
+
+        layout(maxWidth, rows.size * rowHeight + (rows.size - 1) * gap) {
+            rows.forEachIndexed { line, row ->
+                var x = 0
+                row.forEach { index ->
+                    val placeable = placeables[index]!!
+                    placeable.place(IntOffset(x, line * (rowHeight + gap)))
+                    x += placeable.width + gap
+                }
+            }
         }
     }
 }
@@ -821,6 +994,7 @@ private fun PostSection(
     onRemoteProfilePhotoLoaded: () -> Unit,
     displayName: String,
     changePhotoEnabled: Boolean,
+    activeExport: HomeExportState?,
     onWhatsappShareClick: (Post, PostTemplateGeometry?) -> Unit,
     onDownloadClick: (Post, PostTemplateGeometry?) -> Unit,
     onChangeYourPhotoClick: () -> Unit,
@@ -831,7 +1005,7 @@ private fun PostSection(
     val showPosts = filteredPosts.isNotEmpty()
 
     BoxWithConstraints(modifier = modifier) {
-        // One complete post fills the LazyColumn viewport (below categories).
+        // One complete post fills the pager viewport (below categories).
         val postViewportHeight = maxHeight
 
         AnimatedVisibility(
@@ -854,56 +1028,57 @@ private fun PostSection(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            val listState = rememberLazyListState()
-            val snapFlingBehavior = rememberSnapFlingBehavior(
-                lazyListState = listState,
+            // Reels-style feed: one post per page, and a swipe moves at most one
+            // post no matter how fast it is. Only the current page and one on each
+            // side are composed, so a fast flick never spins up a pile of players.
+            val pagerState = rememberPagerState(pageCount = { filteredPosts.size })
+            val exportProgress by VisibleBrandedExportCache.progress.collectAsState()
+            val pagerFlingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                pagerSnapDistance = PagerSnapDistance.atMost(1),
+                snapPositionalThreshold = FeedPageSnapThreshold,
             )
             // Reset to first post only on intentional category entry — never on
             // silent background refresh / soft catalog updates.
             LaunchedEffect(selectedCategory) {
-                listState.scrollToItem(0)
+                pagerState.scrollToPage(0)
             }
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollable(
-                        state = listState,
-                        orientation = Orientation.Vertical,
-                        flingBehavior = snapFlingBehavior,
-                    ),
-                state = listState,
-                flingBehavior = snapFlingBehavior,
+            VerticalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = FeedBeyondViewportPageCount,
+                flingBehavior = pagerFlingBehavior,
                 userScrollEnabled = true,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
-                itemsIndexed(
-                    items = filteredPosts,
-                    key = { _, post -> post.id },
-                ) { index, post ->
-                    val retainPostIds = buildSet {
-                        add(post.id)
-                        filteredPosts.getOrNull(index - 1)?.id?.let { add(it) }
-                        filteredPosts.getOrNull(index + 1)?.id?.let { add(it) }
-                    }
-                    PostFeedItem(
-                        post = post,
-                        nextPostForExport = filteredPosts.getOrNull(index + 1),
-                        localPhotoUri = localPhotoUri,
-                        sessionProfilePhotoUri = sessionProfilePhotoUri,
-                        remoteProfilePhotoModel = remoteProfilePhotoModel,
-                        onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
-                        displayName = displayName,
-                        changePhotoEnabled = changePhotoEnabled,
-                        retainExportPostIds = retainPostIds,
-                        onWhatsappShareClick = { geometry -> onWhatsappShareClick(post, geometry) },
-                        onDownloadClick = { geometry -> onDownloadClick(post, geometry) },
-                        onChangeYourPhotoClick = onChangeYourPhotoClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillParentMaxHeight(),
-                    )
+                key = { index -> filteredPosts.getOrNull(index)?.id ?: index },
+            ) { index ->
+                val post = filteredPosts.getOrNull(index) ?: return@VerticalPager
+                val exportingAction = activeExport?.takeIf { it.postId == post.id }?.action
+                val retainPostIds = buildSet {
+                    add(post.id)
+                    filteredPosts.getOrNull(index - 1)?.id?.let { add(it) }
+                    filteredPosts.getOrNull(index + 1)?.id?.let { add(it) }
                 }
+                PostFeedItem(
+                    post = post,
+                    localPhotoUri = localPhotoUri,
+                    sessionProfilePhotoUri = sessionProfilePhotoUri,
+                    remoteProfilePhotoModel = remoteProfilePhotoModel,
+                    onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
+                    displayName = displayName,
+                    changePhotoEnabled = changePhotoEnabled,
+                    retainExportPostIds = retainPostIds,
+                    exportingAction = exportingAction,
+                    // Only read while this post has a user-started export, so the
+                    // background prefetch's progress ticks never recompose the feed.
+                    exportProgress = exportingAction?.let { exportProgress[post.id] },
+                    isSettledPage = pagerState.settledPage == index,
+                    onWhatsappShareClick = { geometry -> onWhatsappShareClick(post, geometry) },
+                    onDownloadClick = { geometry -> onDownloadClick(post, geometry) },
+                    onChangeYourPhotoClick = onChangeYourPhotoClick,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                )
             }
         }
 
@@ -962,7 +1137,9 @@ private fun HomeCategoryChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: String? = null,
     showDropdownArrow: Boolean = false,
+    fillWidth: Boolean = false,
 ) {
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.03f else 1f,
@@ -976,7 +1153,7 @@ private fun HomeCategoryChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = HomeDeepBlue.copy(alpha = 0.25f),
+            borderColor = HomeDeepBlue.copy(alpha = 0.35f),
             selectedBorderColor = Color.Transparent,
             borderWidth = 1.dp,
             selectedBorderWidth = 0.dp,
@@ -985,16 +1162,23 @@ private fun HomeCategoryChip(
             containerColor = HomeSurface,
             labelColor = HomeDeepBlue,
             iconColor = HomeDeepBlue,
-            selectedContainerColor = HomeAccentBlue,
+            selectedContainerColor = HomeDeepBlue,
             selectedLabelColor = Color.White,
             selectedLeadingIconColor = Color.White,
             selectedTrailingIconColor = Color.White,
         ),
         label = {
             Row(
+                // Justified chips fill the label slot so content stays centred
+                // when the chip is stretched to its row width.
+                modifier = if (fillWidth) Modifier.fillMaxWidth() else Modifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
+                if (icon != null) {
+                    Text(text = icon, fontSize = 13.sp)
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
@@ -1004,9 +1188,9 @@ private fun HomeCategoryChip(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (showDropdownArrow) {
-                    Spacer(modifier = Modifier.width(2.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        imageVector = Icons.Outlined.ExpandCircleDown,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -1036,12 +1220,31 @@ private fun PostFeedItem(
     onChangeYourPhotoClick: () -> Unit,
     changePhotoEnabled: Boolean = true,
     retainExportPostIds: Set<String> = emptySet(),
-    nextPostForExport: Post? = null,
+    exportingAction: HomeExportAction? = null,
+    exportProgress: Int? = null,
+    isSettledPage: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // Geometry measured by the on-screen card; Download/Share replay it so the
     // exported image matches this preview exactly.
     var templateGeometry by remember { mutableStateOf<PostTemplateGeometry?>(null) }
+    val itemScope = rememberCoroutineScope()
+    // A tap that lands before the card's first layout waits briefly for geometry
+    // instead of failing immediately.
+    fun withGeometry(action: (PostTemplateGeometry?) -> Unit) {
+        val ready = templateGeometry
+        if (ready != null) {
+            action(ready)
+            return
+        }
+        itemScope.launch {
+            action(
+                withTimeoutOrNull(GeometryWaitTimeoutMs) {
+                    snapshotFlow { templateGeometry }.filterNotNull().first()
+                },
+            )
+        }
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1087,21 +1290,29 @@ private fun PostFeedItem(
         )
     }
 
-    // Prefetch branded export for the visible video/GIF once geometry is ready.
+    // Prefetch the branded export for the post the user is actually viewing, so
+    // Share/Download can be instant. Only the active item drives this, so scrolling
+    // past posts never piles up encodes; exports outside prev/current/next are
+    // cancelled.
     LaunchedEffect(
         post.id,
         post.mediaUrl,
         post.mediaType,
-        nextPostForExport?.id,
         displayName,
         profileKey,
         templateGeometry,
         retainExportPostIds,
+        isActivelyViewed,
     ) {
+        if (!isActivelyViewed) return@LaunchedEffect
         val geometry = templateGeometry ?: return@LaunchedEffect
         val retainIds = retainExportPostIds.ifEmpty { setOf(post.id) }
+        VisibleBrandedExportCache.retainOnly(retainIds)
         val mediaType = post.mediaType.trim().lowercase()
         if (mediaType == MediaType.VIDEO || mediaType == MediaType.GIF) {
+            // Only once the user stays on this post: a fast scroll cancels this
+            // effect before any heavy encode starts competing with playback.
+            delay(BackgroundExportSettleMs)
             VisibleBrandedExportCache.prefetch(
                 context = context,
                 post = post,
@@ -1111,21 +1322,6 @@ private fun PostFeedItem(
                 geometry = geometry,
                 retainPostIds = retainIds,
             )
-        }
-        val next = nextPostForExport
-        if (next != null) {
-            val nextType = next.mediaType.trim().lowercase()
-            if (nextType == MediaType.VIDEO || nextType == MediaType.GIF) {
-                VisibleBrandedExportCache.prefetch(
-                    context = context,
-                    post = next,
-                    profileImageModel = profileModel,
-                    displayName = displayName,
-                    profileKey = profileKey,
-                    geometry = geometry,
-                    retainPostIds = retainIds,
-                )
-            }
         }
     }
 
@@ -1165,88 +1361,205 @@ private fun PostFeedItem(
                 onRemoteProfilePhotoLoaded = onRemoteProfilePhotoLoaded,
                 displayName = displayName,
                 onGeometryMeasured = { templateGeometry = it },
+                isActive = isSettledPage,
                 modifier = Modifier.fillMaxSize(),
             )
         }
 
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ActionButtonSpacing),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            HomeActionButton(
+                label = exportButtonLabel(
+                    isWorking = exportingAction == HomeExportAction.Share,
+                    progress = exportProgress,
+                    idleLabel = stringResource(R.string.home_whatsapp_share),
+                ),
+                style = HomeActionButtonStyle.Filled,
+                onClick = { withGeometry(onWhatsappShareClick) },
+                modifier = Modifier.weight(1f),
             ) {
-                Button(
-                    onClick = { onWhatsappShareClick(templateGeometry) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HomeWhatsAppGreen,
-                        contentColor = Color.White,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = 2.dp,
-                        pressedElevation = 4.dp,
-                        focusedElevation = 2.dp,
-                        hoveredElevation = 3.dp,
-                    ),
+                ExportButtonLeading(
+                    isWorking = exportingAction == HomeExportAction.Share,
+                    progress = exportProgress,
+                    color = Color.White,
                 ) {
-                    Text(
-                        text = stringResource(R.string.home_whatsapp_share),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Button(
-                    onClick = { onDownloadClick(templateGeometry) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HomeAccentBlue,
-                        contentColor = Color.White,
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(
-                        defaultElevation = 2.dp,
-                        pressedElevation = 4.dp,
-                        focusedElevation = 2.dp,
-                        hoveredElevation = 3.dp,
-                    ),
-                ) {
-                    Text(
-                        text = stringResource(R.string.home_download),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Icon(
+                        painter = painterResource(R.drawable.ic_whatsapp),
+                        contentDescription = null,
+                        modifier = Modifier.size(ActionButtonIconSize),
                     )
                 }
             }
-
-            Button(
+            HomeActionButton(
+                label = exportButtonLabel(
+                    isWorking = exportingAction == HomeExportAction.Download,
+                    progress = exportProgress,
+                    idleLabel = stringResource(R.string.home_download),
+                ),
+                style = HomeActionButtonStyle.Outlined(HomeAccentBlue),
+                onClick = { withGeometry(onDownloadClick) },
+                modifier = Modifier.weight(1f),
+            ) {
+                ExportButtonLeading(
+                    isWorking = exportingAction == HomeExportAction.Download,
+                    progress = exportProgress,
+                    color = HomeAccentBlue,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(ActionButtonIconSize),
+                    )
+                }
+            }
+            HomeActionButton(
+                label = stringResource(R.string.home_change_your_photo_button),
+                style = HomeActionButtonStyle.Outlined(
+                    contentColor = HomeDeepBlue,
+                    borderColor = HomeActionNeutralBorder,
+                ),
                 onClick = onChangeYourPhotoClick,
                 enabled = changePhotoEnabled,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HomeDeepBlue,
-                    contentColor = Color.White,
-                    disabledContainerColor = HomeDeepBlue.copy(alpha = 0.4f),
-                    disabledContentColor = Color.White.copy(alpha = 0.8f),
-                ),
+                modifier = Modifier.weight(1f),
             ) {
-                Text(
-                    text = stringResource(R.string.home_change_your_photo),
-                    fontWeight = FontWeight.SemiBold,
-                )
+                PersonEditIcon(modifier = Modifier.size(ActionButtonIconSize))
             }
         }
+    }
+}
+
+/** Button text: the percentage while a video export reports progress, else [idleLabel]. */
+@Composable
+private fun exportButtonLabel(
+    isWorking: Boolean,
+    progress: Int?,
+    idleLabel: String,
+): String {
+    return if (isWorking && progress != null) {
+        stringResource(R.string.home_export_progress, progress)
+    } else {
+        idleLabel
+    }
+}
+
+internal enum class HomeExportAction { Share, Download }
+
+internal data class HomeExportState(
+    val postId: String,
+    val action: HomeExportAction,
+)
+
+/**
+ * Icon slot that swaps to a same-size spinner while this button's export runs;
+ * the spinner fills up once the video encoder reports [progress] (0-100).
+ */
+@Composable
+private fun ExportButtonLeading(
+    isWorking: Boolean,
+    progress: Int? = null,
+    color: Color = Color.White,
+    icon: @Composable () -> Unit,
+) {
+    if (isWorking && progress != null) {
+        CircularProgressIndicator(
+            progress = { progress / 100f },
+            modifier = Modifier.size(ActionButtonIconSize),
+            color = color,
+            trackColor = color.copy(alpha = 0.3f),
+            strokeWidth = 2.dp,
+        )
+    } else if (isWorking) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(ActionButtonIconSize),
+            color = color,
+            strokeWidth = 2.dp,
+        )
+    } else {
+        icon()
+    }
+}
+
+private sealed interface HomeActionButtonStyle {
+    /** Solid green, white content (Share). */
+    data object Filled : HomeActionButtonStyle
+
+    /** White with a coloured outline. */
+    data class Outlined(
+        val contentColor: Color,
+        val borderColor: Color = contentColor,
+    ) : HomeActionButtonStyle
+}
+
+/** Tall action button with the icon stacked above a one-line label. */
+@Composable
+private fun HomeActionButton(
+    label: String,
+    style: HomeActionButtonStyle,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(ActionButtonCorner)
+    val contentColor = when (style) {
+        HomeActionButtonStyle.Filled -> Color.White
+        is HomeActionButtonStyle.Outlined -> style.contentColor
+    }
+    val surfaceModifier = when (style) {
+        HomeActionButtonStyle.Filled -> Modifier
+            .shadow(elevation = 2.dp, shape = shape)
+            .background(HomeShareGreenBrush, shape)
+        is HomeActionButtonStyle.Outlined -> Modifier
+            .background(HomeSurface, shape)
+            .border(width = ActionButtonBorderWidth, color = style.borderColor, shape = shape)
+    }
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Column(
+            modifier = modifier
+                .height(ActionButtonHeight)
+                .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+                .then(surfaceModifier)
+                .clip(shape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            icon()
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                color = contentColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Person with a small pencil: "change your photo" (Material has no person_edit). */
+@Composable
+private fun PersonEditIcon(modifier: Modifier = Modifier) {
+    Box(modifier = modifier) {
+        Icon(
+            imageVector = Icons.Rounded.Person,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Icon(
+            imageVector = Icons.Rounded.Edit,
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(ActionButtonIconSize * 0.55f)
+                .offset(x = 3.dp, y = 1.dp)
+                .background(HomeSurface, CircleShape)
+                .padding(1.dp),
+        )
     }
 }
 

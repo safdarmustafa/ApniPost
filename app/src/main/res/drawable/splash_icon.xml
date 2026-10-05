@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ system splash icon: intentionally empty. OEM launchers scale this
+  icon differently (Xiaomi draws it ~1.46x), so any logo here would visibly jump
+  when the app takes over. The system splash is plain brand blue, and
+  SplashScreen animates the logo in, identically on every device.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <size
+        android:width="288dp"
+        android:height="288dp" />
+    <solid android:color="@android:color/transparent" />
+</shape>
