@@ -23,4 +23,6 @@ sealed class Screen(val route: String) {
     data object Subscription : Screen("subscription")
 
     data object Home : Screen("home")
+
+    data object Ringtones : Screen("ringtones")
 }

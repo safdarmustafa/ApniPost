@@ -41,6 +41,9 @@ import com.apnipost.app.features.profile.presentation.EditProfileScreen
 import com.apnipost.app.features.profile.presentation.EditProfileViewModel
 import com.apnipost.app.features.profile.presentation.MembershipUiState
 import com.apnipost.app.features.profile.presentation.ProfileScreen
+import com.apnipost.app.features.ringtones.data.local.RingtonePrefs
+import com.apnipost.app.features.ringtones.presentation.RingtonesRoute
+import com.apnipost.app.features.ringtones.presentation.RingtonesViewModel
 import com.apnipost.app.features.splash.presentation.SplashScreen
 import com.apnipost.app.features.subscription.PremiumAccessResolver
 import com.apnipost.app.features.subscription.checkout.CashfreeSubscriptionCheckout
@@ -239,11 +242,20 @@ fun AppNavHost() {
             val filteredPosts by homeViewModel.filteredPosts.collectAsStateWithLifecycle()
             val selectedCategory by homeViewModel.selectedCategory.collectAsStateWithLifecycle()
 
+            // Read again each time Home is shown, so the dot is gone after the first visit.
+            val showRingtonesNewBadge = remember { !RingtonePrefs(appContext).hasOpenedRingtones }
+
             HomeScreen(
+                showRingtonesNewBadge = showRingtonesNewBadge,
                 sessionDisplayName = session?.name.orEmpty(),
                 sessionProfilePhotoUri = sessionPhotoUri,
                 onProfileClick = {
                     navController.navigate(Screen.Profile.route)
+                },
+                onRingtonesClick = {
+                    navController.navigate(Screen.Ringtones.route) {
+                        launchSingleTop = true
+                    }
                 },
                 isUploadingPhoto = homeUiState.isUploadingPhoto,
                 photoUploadError = homeUiState.photoUploadError,
@@ -496,6 +508,16 @@ fun AppNavHost() {
                 onUpiAppSelected = subscriptionViewModel::onUpiAppSelected,
                 onUpiPickerDismissed = subscriptionViewModel::onUpiPickerDismissed,
                 onNoUpiAppsAvailable = subscriptionViewModel::onNoUpiAppsAvailable,
+            )
+        }
+
+        composable(Screen.Ringtones.route) {
+            val ringtonesViewModel: RingtonesViewModel = viewModel(
+                factory = RingtonesViewModel.Factory(appContext = appContext),
+            )
+            RingtonesRoute(
+                viewModel = ringtonesViewModel,
+                onBackClick = { navController.popBackStack() },
             )
         }
 
