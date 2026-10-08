@@ -112,6 +112,12 @@ class MetaProvider : AnalyticsProvider {
             is AnalyticsEvent.DownloadSuccess,
             is AnalyticsEvent.ShareSuccess,
             is AnalyticsEvent.PaymentFailed,
+            is AnalyticsEvent.RingtonesOpened,
+            is AnalyticsEvent.RingtonePreviewed,
+            is AnalyticsEvent.RingtoneSet,
+            is AnalyticsEvent.RingtoneRestored,
+            is AnalyticsEvent.RingtoneShared,
+            is AnalyticsEvent.RingtoneDownloaded,
             -> Unit
         }
     }

@@ -17,6 +17,12 @@ object AnalyticsConstants {
         const val PAYMENT_INITIATED = "payment_initiated"
         const val PAYMENT_SUCCESS = "payment_success"
         const val PAYMENT_FAILED = "payment_failed"
+        const val RINGTONES_OPENED = "ringtones_opened"
+        const val RINGTONE_PREVIEWED = "ringtone_previewed"
+        const val RINGTONE_SET = "ringtone_set"
+        const val RINGTONE_RESTORED = "ringtone_restored"
+        const val RINGTONE_SHARED = "ringtone_shared"
+        const val RINGTONE_DOWNLOADED = "ringtone_downloaded"
     }
 
     object Property {
@@ -28,6 +34,8 @@ object AnalyticsConstants {
         const val PLAN_TYPE = "plan_type"
         const val AMOUNT = "amount"
         const val ERROR = "error"
+        const val RINGTONE_ID = "ringtone_id"
+        const val TARGET = "target"
     }
 
     object Method {
@@ -37,5 +45,6 @@ object AnalyticsConstants {
 
     object Platform {
         const val WHATSAPP = "whatsapp"
+        const val OTHER = "other"
     }
 }

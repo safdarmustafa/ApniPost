@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandCircleDown
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -170,6 +171,7 @@ private val HomeShareGreenBrush = Brush.verticalGradient(
     listOf(Color(0xFF4CBB47), Color(0xFF2E9634)),
 )
 private val HomeActionNeutralBorder = Color(0xFFC5CBD6)
+private val HomeNewBadgeOrange = Color(0xFFE8590C)
 
 /**
  * Home is the only working screen (Crafto-style).
@@ -180,6 +182,9 @@ private val HomeActionNeutralBorder = Color(0xFFC5CBD6)
 fun HomeScreen(
     modifier: Modifier = Modifier,
     onProfileClick: () -> Unit = {},
+    onRingtonesClick: () -> Unit = {},
+    /** Orange dot on the Ringtones button until the user opens it once. */
+    showRingtonesNewBadge: Boolean = false,
     /** Restored session display name from [SessionManager]. */
     sessionDisplayName: String = "",
     /** Restored session profile photo URI string from [SessionManager]. */
@@ -594,6 +599,8 @@ fun HomeScreen(
                 remotePhotoModel = remoteProfilePhotoModel,
                 onRemotePhotoLoaded = onRemoteProfilePhotoLoaded,
                 onProfileClick = onProfileClick,
+                onRingtonesClick = onRingtonesClick,
+                showRingtonesNewBadge = showRingtonesNewBadge,
             )
         },
     ) { innerPadding ->
@@ -794,6 +801,8 @@ private fun HomeTopBar(
     remotePhotoModel: Any,
     onRemotePhotoLoaded: () -> Unit,
     onProfileClick: () -> Unit,
+    onRingtonesClick: () -> Unit,
+    showRingtonesNewBadge: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -819,25 +828,85 @@ private fun HomeTopBar(
                 fontWeight = FontWeight.Bold,
             )
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RingtonesTopBarButton(
+                    onClick = onRingtonesClick,
+                    showNewBadge = showRingtonesNewBadge,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(HomeAccentBlueSoft)
+                        .border(1.5.dp, HomeAccentBlue.copy(alpha = 0.35f), CircleShape)
+                        .clickable(onClick = onProfileClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProfileAvatar(
+                        localPhotoUri = localPhotoUri,
+                        remotePhotoModel = remotePhotoModel,
+                        onRemotePhotoLoaded = onRemotePhotoLoaded,
+                        contentDescription = stringResource(R.string.home_profile_content_description),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Labelled pill (not a bare icon) so first-time users see what it opens.
+ * [showNewBadge] adds a small orange dot until Ringtones has been opened once.
+ */
+@Composable
+private fun RingtonesTopBarButton(
+    onClick: () -> Unit,
+    showNewBadge: Boolean,
+) {
+    Box {
+        Row(
+            modifier = Modifier
+                .height(40.dp)
+                .clip(CategoryChipShape)
+                .background(HomeDeepBlue)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = 12.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.home_ringtones_button),
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        if (showNewBadge) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .size(12.dp)
                     .clip(CircleShape)
-                    .background(HomeAccentBlueSoft)
-                    .border(1.5.dp, HomeAccentBlue.copy(alpha = 0.35f), CircleShape)
-                    .clickable(onClick = onProfileClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                ProfileAvatar(
-                    localPhotoUri = localPhotoUri,
-                    remotePhotoModel = remotePhotoModel,
-                    onRemotePhotoLoaded = onRemotePhotoLoaded,
-                    contentDescription = stringResource(R.string.home_profile_content_description),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape),
-                )
-            }
+                    .background(HomeSurface)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(HomeNewBadgeOrange),
+            )
         }
     }
 }
@@ -1132,7 +1201,7 @@ private fun PostsLoadingCard(
 }
 
 @Composable
-private fun HomeCategoryChip(
+internal fun HomeCategoryChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

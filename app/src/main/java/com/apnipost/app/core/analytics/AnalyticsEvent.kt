@@ -89,4 +89,63 @@ sealed class AnalyticsEvent {
             AnalyticsConstants.Property.ERROR to error,
         )
     }
+
+    data object RingtonesOpened : AnalyticsEvent() {
+        override val eventName: String = AnalyticsConstants.Event.RINGTONES_OPENED
+        override val properties: Map<String, Any?> = emptyMap()
+    }
+
+    data class RingtonePreviewed(
+        val ringtoneId: String,
+        val category: String,
+    ) : AnalyticsEvent() {
+        override val eventName: String = AnalyticsConstants.Event.RINGTONE_PREVIEWED
+        override val properties: Map<String, Any?> = mapOf(
+            AnalyticsConstants.Property.RINGTONE_ID to ringtoneId,
+            AnalyticsConstants.Property.CATEGORY to category,
+        )
+    }
+
+    /** [target] is call / notification / alarm. */
+    data class RingtoneSet(
+        val ringtoneId: String,
+        val category: String,
+        val target: String,
+    ) : AnalyticsEvent() {
+        override val eventName: String = AnalyticsConstants.Event.RINGTONE_SET
+        override val properties: Map<String, Any?> = mapOf(
+            AnalyticsConstants.Property.RINGTONE_ID to ringtoneId,
+            AnalyticsConstants.Property.CATEGORY to category,
+            AnalyticsConstants.Property.TARGET to target,
+        )
+    }
+
+    data class RingtoneRestored(
+        val target: String,
+    ) : AnalyticsEvent() {
+        override val eventName: String = AnalyticsConstants.Event.RINGTONE_RESTORED
+        override val properties: Map<String, Any?> = mapOf(
+            AnalyticsConstants.Property.TARGET to target,
+        )
+    }
+
+    data class RingtoneShared(
+        val ringtoneId: String,
+        val platform: String,
+    ) : AnalyticsEvent() {
+        override val eventName: String = AnalyticsConstants.Event.RINGTONE_SHARED
+        override val properties: Map<String, Any?> = mapOf(
+            AnalyticsConstants.Property.RINGTONE_ID to ringtoneId,
+            AnalyticsConstants.Property.PLATFORM to platform,
+        )
+    }
+
+    data class RingtoneDownloaded(
+        val ringtoneId: String,
+    ) : AnalyticsEvent() {
+        override val eventName: String = AnalyticsConstants.Event.RINGTONE_DOWNLOADED
+        override val properties: Map<String, Any?> = mapOf(
+            AnalyticsConstants.Property.RINGTONE_ID to ringtoneId,
+        )
+    }
 }
