@@ -136,9 +136,10 @@ fun AppNavHost() {
             ) {
                 when {
                     uiState.navigateToHome -> {
-                        navigateAfterPremiumCheck(
+                        // Premium was already checked in verifyOtp, under the loader.
+                        navigateForPremium(
                             navController = navController,
-                            sessionManager = sessionManager,
+                            isPremium = uiState.isPremium,
                             popUpToRoute = Screen.Login.route,
                         )
                         viewModel.consumeNavigation()

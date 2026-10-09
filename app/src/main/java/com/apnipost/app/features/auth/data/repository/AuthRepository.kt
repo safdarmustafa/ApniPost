@@ -281,8 +281,8 @@ class AuthRepository(
         functionName: String,
         body: String,
         mapSuccess: (AuthApiEnvelope) -> Result<T>,
-    ): Result<T> {
-        return try {
+    ): Result<T> = withContext(Dispatchers.IO) {
+        try {
             val response = SupabaseProvider.client.functions.invoke(functionName) {
                 contentType(ContentType.Application.Json)
                 setBody(body)

@@ -11,6 +11,8 @@ data class AuthUiState(
     val otpSent: Boolean = false,
     /** One-shot: existing user → Home after complete-login. */
     val navigateToHome: Boolean = false,
+    /** Premium result resolved before [navigateToHome]; picks Home vs Subscription. */
+    val isPremium: Boolean = false,
     /** One-shot: new user → Profile Setup after complete-login. */
     val navigateToProfileSetup: Boolean = false,
     val resendSecondsRemaining: Int = 0,

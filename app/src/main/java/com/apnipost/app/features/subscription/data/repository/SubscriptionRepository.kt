@@ -18,6 +18,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -143,8 +145,8 @@ class SubscriptionRepository(
         functionName: String,
         body: String,
         mapSuccess: (AuthApiEnvelope) -> Result<T>,
-    ): Result<T> {
-        return try {
+    ): Result<T> = withContext(Dispatchers.IO) {
+        try {
             val response = SupabaseProvider.client.functions.invoke(functionName) {
                 contentType(ContentType.Application.Json)
                 setBody(body)

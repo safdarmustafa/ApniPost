@@ -10,6 +10,7 @@ import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.features.auth.data.remote.toUserSession
 import com.apnipost.app.features.auth.data.repository.AuthException
 import com.apnipost.app.features.auth.data.repository.AuthRepository
+import com.apnipost.app.features.subscription.PremiumAccessResolver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,6 +149,7 @@ class AuthViewModel(
             // Keep loading while complete-login runs.
             repository.completeLogin(phone)
                 .onSuccess { data ->
+                    var isPremium = false
                     if (!data.isNewUser) {
                         val user = data.user
                         if (user == null) {
@@ -170,6 +172,9 @@ class AuthViewModel(
                             return@onSuccess
                         }
                         manager.saveSession(user.toUserSession())
+                        // Keep loading through the Premium check so Verify never
+                        // looks idle while Home vs Subscription is decided.
+                        isPremium = PremiumAccessResolver.isPremiumActive(manager)
                     }
 
                     // Authenticated (new or returning) — phone OTP is the only method today.
@@ -185,6 +190,7 @@ class AuthViewModel(
                             isLoading = false,
                             errorMessage = "",
                             navigateToHome = !data.isNewUser,
+                            isPremium = isPremium,
                             navigateToProfileSetup = data.isNewUser,
                         )
                     }
