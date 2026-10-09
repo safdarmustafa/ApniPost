@@ -24,10 +24,12 @@ import com.apnipost.app.features.home.presentation.FeedMediaCache
 import com.apnipost.app.features.ringtones.data.local.RingtoneFileStore
 import com.apnipost.app.features.ringtones.data.local.RingtonePrefs
 import com.apnipost.app.features.ringtones.data.model.Ringtone
+import com.apnipost.app.features.ringtones.data.model.RingtoneCategory
 import com.apnipost.app.features.ringtones.data.model.RingtoneTarget
 import com.apnipost.app.features.ringtones.data.repository.RingtonesRepository
 import com.apnipost.app.features.ringtones.data.system.RingtoneSystem
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +42,9 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "ApniPost/Ringtones"
 private const val ProgressTickMs = 200L
+
+/** "सभी" chip. Added by the app, never stored in `ringtone_categories`. */
+internal val AllRingtoneCategory = RingtoneCategory(name = AllCategoryName, label = "सभी")
 
 /** State of the single preview player (one ringtone at a time). */
 data class PreviewState(
@@ -70,8 +75,8 @@ data class RingtonesUiState(
     val isLoading: Boolean = true,
     val hasError: Boolean = false,
     val ringtones: List<Ringtone> = emptyList(),
-    /** [AllCategoryName] first, then categories with the most ringtones. */
-    val categories: List<String> = listOf(AllCategoryName),
+    /** [AllRingtoneCategory] first, then non-empty categories in admin `display_order`. */
+    val categories: List<RingtoneCategory> = listOf(AllRingtoneCategory),
     val selectedCategory: String = AllCategoryName,
     val preview: PreviewState? = null,
     val sheet: RingtoneSheet? = null,
@@ -85,8 +90,12 @@ data class RingtonesUiState(
         get() = if (selectedCategory == AllCategoryName) {
             ringtones
         } else {
-            ringtones.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+            ringtones.filter { it.category == selectedCategory }
         }
+
+    /** Chip label for a ringtone's category, for the row subtitle. */
+    fun categoryLabel(name: String): String =
+        categories.firstOrNull { it.name == name }?.label ?: name
 }
 
 /** One-off effects the screen performs (Activity intents, snackbars, haptics). */
@@ -133,17 +142,23 @@ class RingtonesViewModel(
     fun loadRingtones() {
         _uiState.update { it.copy(isLoading = true, hasError = false) }
         viewModelScope.launch {
-            repository.fetchRingtones()
+            val categoriesResult = async { repository.fetchCategories() }
+            val ringtonesResult = repository.fetchRingtones()
+            // Without the categories table the list still works; chips then
+            // fall back to the English names found on the ringtones.
+            val tableCategories = categoriesResult.await().getOrNull()
+            ringtonesResult
                 .onSuccess { ringtones ->
                     _uiState.update { state ->
-                        val categories = ringtoneCategoriesOf(ringtones)
+                        val categories = ringtoneChipsOf(tableCategories, ringtones)
                         state.copy(
                             isLoading = false,
                             ringtones = ringtones,
                             categories = categories,
                             // Keep the chip the user picked if it still exists.
                             selectedCategory = categories
-                                .firstOrNull { it.equals(state.selectedCategory, ignoreCase = true) }
+                                .firstOrNull { it.name == state.selectedCategory }
+                                ?.name
                                 ?: AllCategoryName,
                         )
                     }
@@ -453,16 +468,19 @@ class RingtonesViewModel(
 }
 
 /**
- * Distinct categories, case-insensitive ("love" and "Love" are one chip),
- * biggest first; ties keep newest-first order of their first ringtone.
- * Always starts with [AllCategoryName].
+ * Chips for the screen: [AllRingtoneCategory] first, then [categories] in the
+ * order given (`display_order`), skipping any with no ringtones yet.
+ * When [categories] is null (table could not be read), uses the distinct
+ * category names on [ringtones] in newest-first order, labelled in English.
  */
-internal fun ringtoneCategoriesOf(ringtones: List<Ringtone>): List<String> {
-    val groups = ringtones
-        .filter { it.category.isNotBlank() }
-        .groupBy { it.category.lowercase() }
-        .values
-        .sortedByDescending { it.size }
-        .map { it.first().category }
-    return listOf(AllCategoryName) + groups
+internal fun ringtoneChipsOf(
+    categories: List<RingtoneCategory>?,
+    ringtones: List<Ringtone>,
+): List<RingtoneCategory> {
+    val used = ringtones.mapTo(mutableSetOf()) { it.category }
+    val chips = categories
+        ?.filter { it.name in used }
+        ?.distinctBy { it.name }
+        ?: used.filter { it.isNotBlank() }.map { RingtoneCategory(name = it, label = it) }
+    return listOf(AllRingtoneCategory) + chips
 }

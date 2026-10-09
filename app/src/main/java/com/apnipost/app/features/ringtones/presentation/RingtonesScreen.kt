@@ -69,6 +69,7 @@ import com.apnipost.app.R
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.home.presentation.HomeCategoryChip
 import com.apnipost.app.features.ringtones.data.model.Ringtone
+import com.apnipost.app.features.ringtones.data.model.RingtoneCategory
 import com.apnipost.app.features.ringtones.data.model.RingtoneTarget
 
 // Deep Blue + White branding (same values as Home)
@@ -162,6 +163,7 @@ fun RingtonesScreen(
                         .takeIf { uiState.work == RingtoneWork.Setting },
                     isBusy = uiState.work != null,
                     appliedTargets = uiState.appliedTargets,
+                    categoryLabel = uiState::categoryLabel,
                     onRingtoneClick = actions::onRingtoneClick,
                     onSetClick = actions::onSetClick,
                 )
@@ -214,7 +216,7 @@ private fun RingtonesTopBar(onBackClick: () -> Unit) {
 
 @Composable
 private fun CategoryRow(
-    categories: List<String>,
+    categories: List<RingtoneCategory>,
     selectedCategory: String,
     onCategorySelected: (String) -> Unit,
 ) {
@@ -223,12 +225,12 @@ private fun CategoryRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(categories, key = { it.lowercase() }) { category ->
+        items(categories, key = { it.name }) { category ->
             HomeCategoryChip(
-                label = ringtoneCategoryDisplayName(category),
-                icon = ringtoneCategoryIcon(category),
-                selected = category.equals(selectedCategory, ignoreCase = true),
-                onClick = { onCategorySelected(category) },
+                label = category.label,
+                icon = ringtoneCategoryIcon(category.name),
+                selected = category.name == selectedCategory,
+                onClick = { onCategorySelected(category.name) },
             )
         }
     }
@@ -241,6 +243,7 @@ private fun RingtoneList(
     settingRingtoneId: String?,
     isBusy: Boolean,
     appliedTargets: Map<String, Set<RingtoneTarget>>,
+    categoryLabel: (String) -> String,
     onRingtoneClick: (Ringtone) -> Unit,
     onSetClick: (Ringtone) -> Unit,
 ) {
@@ -255,6 +258,7 @@ private fun RingtoneList(
                 isSetting = settingRingtoneId == ringtone.id,
                 setEnabled = !isBusy,
                 appliedTargets = appliedTargets[ringtone.id].orEmpty(),
+                categoryLabel = categoryLabel(ringtone.category),
                 onClick = { onRingtoneClick(ringtone) },
                 onSetClick = { onSetClick(ringtone) },
             )
@@ -272,6 +276,7 @@ private fun RingtoneRow(
     isSetting: Boolean,
     setEnabled: Boolean,
     appliedTargets: Set<RingtoneTarget>,
+    categoryLabel: String,
     onClick: () -> Unit,
     onSetClick: () -> Unit,
 ) {
@@ -322,7 +327,7 @@ private fun RingtoneRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${ringtoneCategoryDisplayName(ringtone.category)} · " +
+                text = "$categoryLabel · " +
                     formatDuration(ringtone.durationSec),
                 color = RingtonesOnSurfaceMuted,
                 fontSize = 12.sp,
@@ -641,7 +646,11 @@ private fun RingtonesScreenPreview() {
             uiState = RingtonesUiState(
                 isLoading = false,
                 ringtones = ringtones,
-                categories = listOf("All", "Instrumental", "Durga"),
+                categories = listOf(
+                    AllRingtoneCategory,
+                    RingtoneCategory("Instrumental", "धुन"),
+                    RingtoneCategory("Durga", "दुर्गा"),
+                ),
                 preview = PreviewState(ringtones[0], isPlaying = true, positionMs = 9_000, durationMs = 23_000),
                 appliedTargets = mapOf("2" to setOf(RingtoneTarget.CALL)),
             ),

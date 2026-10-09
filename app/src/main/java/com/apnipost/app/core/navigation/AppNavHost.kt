@@ -79,14 +79,15 @@ fun AppNavHost() {
                         popUpTo(Screen.Splash.route) { inclusive = true }
                     }
                 },
-                onNavigateAfterStartup = {
-                    scope.launch {
-                        navigateAfterPremiumCheck(
-                            navController = navController,
-                            sessionManager = sessionManager,
-                            popUpToRoute = Screen.Splash.route,
-                        )
-                    }
+                checkPremium = {
+                    PremiumAccessResolver.isPremiumActive(sessionManager)
+                },
+                onNavigateAfterStartup = { isPremium ->
+                    navigateForPremium(
+                        navController = navController,
+                        isPremium = isPremium,
+                        popUpToRoute = Screen.Splash.route,
+                    )
                 },
             )
         }
@@ -576,8 +577,19 @@ private suspend fun navigateAfterPremiumCheck(
     sessionManager: SessionManager,
     popUpToRoute: String,
 ) {
-    val premium = PremiumAccessResolver.isPremiumActive(sessionManager)
-    val destination = if (premium) Screen.Home.route else Screen.Subscription.route
+    navigateForPremium(
+        navController = navController,
+        isPremium = PremiumAccessResolver.isPremiumActive(sessionManager),
+        popUpToRoute = popUpToRoute,
+    )
+}
+
+private fun navigateForPremium(
+    navController: NavController,
+    isPremium: Boolean,
+    popUpToRoute: String,
+) {
+    val destination = if (isPremium) Screen.Home.route else Screen.Subscription.route
     navController.navigate(destination) {
         popUpTo(popUpToRoute) { inclusive = true }
         launchSingleTop = true

@@ -75,8 +75,8 @@ private val WordmarkRiseDistance = 14.dp
  * Splash: the window theme (and the Android 12+ system splash) show plain brand
  * blue instantly; this composable animates the logo mark and wordmark in on
  * top of it — the same on every device — then runs session check →
- * [AppInitializer.initialize] → navigate only on Success. Caller decides Home
- * vs Subscription after Premium check.
+ * [AppInitializer.initialize] (with the Premium check in parallel) → navigate
+ * only on Success. Caller decides Home vs Subscription from the Premium result.
  *
  * Startup/session work may finish earlier, but navigation waits until the splash
  * has been visible for [SplashVisibleMs]. Compose content stays transparent so
@@ -85,8 +85,9 @@ private val WordmarkRiseDistance = 14.dp
 @Composable
 fun SplashScreen(
     onNavigateToLogin: () -> Unit,
-    onNavigateAfterStartup: () -> Unit,
+    onNavigateAfterStartup: (isPremium: Boolean) -> Unit,
     hasValidSession: suspend () -> Boolean,
+    checkPremium: suspend () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -126,12 +127,18 @@ fun SplashScreen(
                 return@coroutineScope
             }
 
+            // Premium check only needs the session, so run it alongside startup
+            // instead of after it; navigation still waits for both.
+            val premium = async { checkPremium() }
+
             when (val result = AppInitializer.initialize()) {
                 StartupResult.Success -> {
+                    val isPremium = premium.await()
                     holdSplash.await()
-                    onNavigateAfterStartup()
+                    onNavigateAfterStartup(isPremium)
                 }
                 is StartupResult.Failure -> {
+                    premium.cancel()
                     holdSplash.await()
                     errorMessage = userFacingStartupError(
                         reason = result.reason,
@@ -257,6 +264,7 @@ private fun SplashScreenPreview() {
             onNavigateToLogin = {},
             onNavigateAfterStartup = {},
             hasValidSession = { false },
+            checkPremium = { false },
         )
     }
 }

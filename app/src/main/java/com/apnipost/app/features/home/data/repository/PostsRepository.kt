@@ -1,6 +1,7 @@
 package com.apnipost.app.features.home.data.repository
 
 import android.util.Log
+import com.apnipost.app.BuildConfig
 import com.apnipost.app.core.network.SupabaseProvider
 import com.apnipost.app.features.home.data.cache.HomeMemoryCache
 import com.apnipost.app.features.home.data.model.Post
@@ -30,16 +31,21 @@ class PostsRepository {
                         limit(count = limit.toLong())
                     }
                 }
-            Log.d(TAG, "fetchPosts: raw response data=${result.data}")
+            // Full-payload and per-row logs scale with the catalog; keep them out of release.
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "fetchPosts: raw response data=${result.data}")
+            }
             val dtos = result.decodeList<PostDto>()
             Log.d(TAG, "fetchPosts: decoded PostDto count=${dtos.size}")
-            dtos.forEachIndexed { index, dto ->
-                Log.d(
-                    TAG,
-                    "fetchPosts: dto[$index] id=${dto.id} category=${dto.category} " +
-                        "mediaUrl=${dto.mediaUrl} mediaType=${dto.mediaType} " +
-                        "createdAt=${dto.createdAt}",
-                )
+            if (BuildConfig.DEBUG) {
+                dtos.forEachIndexed { index, dto ->
+                    Log.d(
+                        TAG,
+                        "fetchPosts: dto[$index] id=${dto.id} category=${dto.category} " +
+                            "mediaUrl=${dto.mediaUrl} mediaType=${dto.mediaType} " +
+                            "createdAt=${dto.createdAt}",
+                    )
+                }
             }
             dtos.map { it.toPost() }.also { posts ->
                 // limit == null ⇒ full catalog (authoritative). Limited ⇒ startup subset only.
