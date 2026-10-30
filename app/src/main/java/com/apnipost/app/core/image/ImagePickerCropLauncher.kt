@@ -1,6 +1,8 @@
 package com.apnipost.app.core.image
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,6 +13,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.core.content.PermissionChecker
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * Shared gallery → crop pipeline used by Home and Edit Profile.
@@ -40,6 +45,7 @@ fun rememberImagePickerCropLauncher(
     onCropped: (Uri) -> Unit,
     onPickerDismissedWithoutSelection: (() -> Unit)? = null,
 ): ImagePickerCropLauncher {
+    val context = LocalContext.current
     var cropSourceUri by remember { mutableStateOf<Uri?>(null) }
     var cropSourceFromGallery by remember { mutableStateOf(false) }
 
@@ -59,7 +65,28 @@ fun rememberImagePickerCropLauncher(
         }
     }
 
+    // On Android 12 and below, READ_EXTERNAL_STORAGE may be required for the
+    // picker fallback (PickVisualMedia falls back to ACTION_GET_CONTENT on older OS).
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        // Launch picker regardless of grant result — PickVisualMedia manages its own
+        // access on Android 11+; on older OS the grant helps the fallback picker.
+        galleryPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
     fun openGallery() {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+            val perm = Manifest.permission.READ_EXTERNAL_STORAGE
+            val granted = ContextCompat.checkSelfPermission(context, perm) ==
+                PermissionChecker.PERMISSION_GRANTED
+            if (!granted) {
+                storagePermissionLauncher.launch(perm)
+                return
+            }
+        }
         galleryPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
         )

@@ -12,6 +12,7 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -22,7 +23,7 @@ import kotlinx.coroutines.withContext
 class RingtonesRepository {
 
     suspend fun fetchRingtones(): Result<List<Ringtone>> = withContext(Dispatchers.IO) {
-        runCatching {
+        retrying(TAG, "fetchRingtones") {
             SupabaseProvider.client
                 .from(TABLE_RINGTONES)
                 .select {
@@ -31,13 +32,11 @@ class RingtonesRepository {
                 .decodeList<RingtoneDto>()
                 .map { it.toRingtone() }
                 .also { Log.d(TAG, "fetchRingtones: count=${it.size}") }
-        }.onFailure { error ->
-            Log.e(TAG, "fetchRingtones: ${error::class.java.simpleName}: ${error.message}", error)
         }
     }
 
     suspend fun fetchCategories(): Result<List<RingtoneCategory>> = withContext(Dispatchers.IO) {
-        runCatching {
+        retrying(TAG, "fetchCategories") {
             SupabaseProvider.client
                 .from(TABLE_RINGTONE_CATEGORIES)
                 .select(columns = Columns.list("name", "hindi_name", "display_order")) {
@@ -46,8 +45,6 @@ class RingtonesRepository {
                 .decodeList<RingtoneCategoryDto>()
                 .map { it.toRingtoneCategory() }
                 .also { Log.d(TAG, "fetchCategories: count=${it.size}") }
-        }.onFailure { error ->
-            Log.e(TAG, "fetchCategories: ${error::class.java.simpleName}: ${error.message}", error)
         }
     }
 
@@ -55,5 +52,21 @@ class RingtonesRepository {
         private const val TABLE_RINGTONES = "ringtones"
         private const val TABLE_RINGTONE_CATEGORIES = "ringtone_categories"
         private const val TAG = "ApniPost/Ringtones"
+
+        private suspend fun <T> retrying(tag: String, op: String, block: suspend () -> T): Result<T> {
+            var lastError: Throwable? = null
+            repeat(3) { attempt ->
+                if (attempt > 0) delay(1_000L * attempt)
+                runCatching { block() }
+                    .onSuccess { return Result.success(it) }
+                    .onFailure { error ->
+                        lastError = error
+                        Log.w(tag, "$op attempt ${attempt + 1} failed: ${error.message}")
+                    }
+            }
+            Log.e(tag, "$op failed after 3 attempts", lastError)
+            return Result.failure(lastError!!)
+        }
     }
+
 }

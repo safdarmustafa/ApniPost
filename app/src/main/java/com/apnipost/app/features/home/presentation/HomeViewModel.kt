@@ -31,11 +31,9 @@ import java.io.FileInputStream
 const val AllCategoryName = "All"
 
 private const val HOME_POSTS_TAG = "ApniPost/HomePosts"
-private const val AUDIT_TAG = "APNIPOST-AUDIT"
 
 /** In-memory freshness window: resume/category avoid hammering Supabase. */
 private const val POSTS_REFRESH_STALE_AFTER_MS = 60_000L
-
 data class HomeUiState(
     val isUploadingPhoto: Boolean = false,
     val photoUploadError: String? = null,
@@ -97,23 +95,12 @@ class HomeViewModel(
     private var hardSyncFilteredOnNextResume: Boolean = false
     /** ElapsedRealtime of last successful full posts refresh. */
     private var lastSuccessfulPostsRefreshElapsedMs: Long = 0L
-    /**
-     * Last displayed first-post id per category (including [AllCategoryName]).
-     * In-memory only; used to avoid repeating the same lead item after a full refresh.
-     */
-    private val previousFirstPostIdByCategory = mutableMapOf<String, String>()
 
     init {
         seedFromCache()
-        val hasStartupData = HomeMemoryCache.hasStartupData()
-        val cachedCount = HomeMemoryCache.posts?.size ?: -1
-        Log.d(AUDIT_TAG, "cacheHasStartupData=$hasStartupData")
-        Log.d(AUDIT_TAG, "cachedPostsCount=$cachedCount")
-        logCategoryDistribution("initCached", HomeMemoryCache.posts.orEmpty())
-        if (!hasStartupData) {
+        if (!HomeMemoryCache.hasStartupData()) {
             loadCategories()
         }
-        // Always full-refresh posts: startup cache is interim only, never final.
         loadPosts()
     }
 
@@ -225,31 +212,20 @@ class HomeViewModel(
             val hasCachedPosts = postsRepository.cachedPosts() != null ||
                 _allPosts.value.isNotEmpty() ||
                 _filteredPosts.value.isNotEmpty()
-            Log.d(
-                HOME_POSTS_TAG,
-                "loadPosts: start selectedCategory=${_selectedCategory.value} " +
-                    "hasCachedPosts=$hasCachedPosts generation=$generation",
-            )
             _uiState.update {
                 it.copy(
                     isLoadingPosts = !hasCachedPosts,
                     postsError = null,
                 )
             }
+            // Full catalog so every category has its posts available for filtering.
             postsRepository.fetchPosts()
                 .onSuccess { list ->
                     if (generation != postsRefreshGeneration) return@onSuccess
-                    // Shuffle into catalog memory; soft-publish so the viewport is not stolen.
-                    val shuffled = shuffleFullCatalogWithAntiRepeat(list)
-                    _allPosts.value = shuffled
+                    _allPosts.value = list.toMutableList().also { it.shuffle() }
                     publishFilteredAfterCatalogRefresh()
                     lastSuccessfulPostsRefreshElapsedMs = SystemClock.elapsedRealtime()
-                    Log.d(
-                        HOME_POSTS_TAG,
-                        "loadPosts: SUCCESS allPosts=${_allPosts.value.size} " +
-                            "filteredPosts=${_filteredPosts.value.size} " +
-                            "selectedCategory=${_selectedCategory.value}",
-                    )
+                    Log.d(HOME_POSTS_TAG, "loadPosts: SUCCESS count=${list.size}")
                     _uiState.update {
                         it.copy(
                             isLoadingPosts = false,
@@ -259,18 +235,11 @@ class HomeViewModel(
                 }
                 .onFailure { error ->
                     if (generation != postsRefreshGeneration) return@onFailure
-                    Log.e(
-                        HOME_POSTS_TAG,
-                        "loadPosts: FAILURE ${error::class.java.simpleName}: ${error.message}",
-                        error,
-                    )
+                    Log.e(HOME_POSTS_TAG, "loadPosts: FAILURE ${error.message}", error)
                     if (hasCachedPosts || _allPosts.value.isNotEmpty() ||
                         _filteredPosts.value.isNotEmpty()
                     ) {
-                        // Keep existing posts visible on refresh failure.
-                        _uiState.update {
-                            it.copy(isLoadingPosts = false)
-                        }
+                        _uiState.update { it.copy(isLoadingPosts = false) }
                     } else {
                         _allPosts.value = emptyList()
                         recomputeFilteredPosts()
@@ -282,26 +251,15 @@ class HomeViewModel(
                             )
                         }
                     }
-                    Log.d(
-                        HOME_POSTS_TAG,
-                        "loadPosts: after failure allPosts=${_allPosts.value.size} " +
-                            "filteredPosts=${_filteredPosts.value.size} " +
-                            "selectedCategory=${_selectedCategory.value}",
-                    )
                 }
         }
     }
 
     fun selectCategory(categoryName: String) {
         if (categoryName == _selectedCategory.value) return
-        val before = _allPosts.value
-        Log.d(AUDIT_TAG, "selectedCategory=$categoryName")
-        Log.d(AUDIT_TAG, "postsBeforeFilter=${before.size}")
-        logCategoryDistribution("beforeFilter", before)
         _selectedCategory.value = categoryName
-        // Intentional category entry: hard filter from latest shuffled catalog.
+        // Intentional category entry: hard filter from latest loaded catalog.
         recomputeFilteredPosts()
-        Log.d(AUDIT_TAG, "postsAfterFilter=${_filteredPosts.value.size}")
         Log.d(
             HOME_POSTS_TAG,
             "selectCategory: selectedCategory=${_selectedCategory.value} " +
@@ -309,18 +267,6 @@ class HomeViewModel(
         )
         // Silent refresh only when stale; must not cause a second visible rebuild.
         loadPostsIfStale()
-    }
-
-    /** Temporary diagnostic — remove after runtime proof. Category names/counts only. */
-    private fun logCategoryDistribution(label: String, posts: List<Post>) {
-        val counts = posts.groupingBy { it.category }.eachCount().toSortedMap()
-        if (counts.isEmpty()) {
-            Log.d(AUDIT_TAG, "$label category=(none) count=0")
-            return
-        }
-        counts.forEach { (category, count) ->
-            Log.d(AUDIT_TAG, "$label category=$category count=$count")
-        }
     }
 
     fun consumeCategoriesError() {
@@ -347,9 +293,8 @@ class HomeViewModel(
     }
 
     /**
-     * After a silent catalog refresh: if nothing is on screen yet, publish the new
-     * order; otherwise preserve the current filtered order (and append newly arrived
-     * posts for this category) so the viewport is not stolen.
+     * After a fresh first-page load: if nothing is on screen yet, publish directly;
+     * otherwise preserve order and append new posts.
      */
     private fun publishFilteredAfterCatalogRefresh() {
         if (_filteredPosts.value.isEmpty()) {
@@ -377,76 +322,6 @@ class HomeViewModel(
                 (selected == AllCategoryName || post.category == selected)
         }
         _filteredPosts.value = kept + extras
-        Log.d(
-            HOME_POSTS_TAG,
-            "softUpdateFilteredPreservingOrder: selectedCategory=$selected " +
-                "kept=${kept.size} extras=${extras.size} " +
-                "filteredPosts=${_filteredPosts.value.size}",
-        )
-    }
-
-    /**
-     * Shuffles a successful full-catalog fetch and avoids repeating the previous
-     * first item for [AllCategoryName] and each named category when alternatives exist.
-     * Startup subset / failed fetches never call this.
-     */
-    private fun shuffleFullCatalogWithAntiRepeat(posts: List<Post>): List<Post> {
-        if (posts.isEmpty()) return posts
-        if (posts.size == 1) {
-            val only = posts[0]
-            previousFirstPostIdByCategory[AllCategoryName] = only.id
-            previousFirstPostIdByCategory[only.category] = only.id
-            return posts
-        }
-
-        val result = posts.toMutableList().also { it.shuffle() }
-
-        // All feed: avoid same global first when possible.
-        avoidSameFirstAtIndex(
-            list = result,
-            firstIndex = 0,
-            previousId = previousFirstPostIdByCategory[AllCategoryName],
-            candidateIndices = result.indices.toList(),
-        )
-
-        // Each category: avoid same first occurrence when that category has >1 posts.
-        val categories = result.map { it.category }.distinct()
-        for (category in categories) {
-            val indices = result.indices.filter { result[it].category == category }
-            if (indices.size <= 1) continue
-            avoidSameFirstAtIndex(
-                list = result,
-                firstIndex = indices.first(),
-                previousId = previousFirstPostIdByCategory[category],
-                candidateIndices = indices,
-            )
-        }
-
-        previousFirstPostIdByCategory[AllCategoryName] = result.first().id
-        for (category in result.map { it.category }.distinct()) {
-            previousFirstPostIdByCategory[category] =
-                result.first { it.category == category }.id
-        }
-        return result
-    }
-
-    /**
-     * If [list][firstIndex] matches [previousId], swap with another index from
-     * [candidateIndices] whose post id differs (when one exists).
-     */
-    private fun avoidSameFirstAtIndex(
-        list: MutableList<Post>,
-        firstIndex: Int,
-        previousId: String?,
-        candidateIndices: List<Int>,
-    ) {
-        if (previousId == null || candidateIndices.size <= 1) return
-        if (list[firstIndex].id != previousId) return
-        val altIndex = candidateIndices.firstOrNull { list[it].id != previousId } ?: return
-        if (altIndex == firstIndex) return
-        val tmp = list[firstIndex]
-        list[firstIndex] = list[altIndex]
-        list[altIndex] = tmp
     }
 
     fun uploadPhoto(uri: Uri) {
