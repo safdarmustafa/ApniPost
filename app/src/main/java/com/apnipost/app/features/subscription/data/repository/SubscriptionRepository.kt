@@ -3,7 +3,6 @@ package com.apnipost.app.features.subscription.data.repository
 import com.apnipost.app.core.network.SupabaseProvider
 import com.apnipost.app.features.auth.data.remote.AuthApiEnvelope
 import com.apnipost.app.features.auth.data.repository.AuthException
-import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
 import com.apnipost.app.features.subscription.data.remote.CancelSubscriptionData
 import com.apnipost.app.features.subscription.data.remote.CancelSubscriptionRequest
 import com.apnipost.app.features.subscription.data.remote.CreateSubscriptionData
@@ -93,7 +92,6 @@ class SubscriptionRepository(
     }
 
     suspend fun getSubscriptionStatus(phone: String): Result<SubscriptionStatusData> {
-        SubscriptionPaymentDebug.log("subscription-status START phone=$phone")
         return try {
             val result = invokeFunction(
                 functionName = FUNCTION_SUBSCRIPTION_STATUS,
@@ -122,22 +120,8 @@ class SubscriptionRepository(
                 }
             }
             result
-                .onSuccess { data ->
-                    SubscriptionPaymentDebug.log(
-                        "subscription-status SUCCESS isPremium=${data.isPremium} status=${data.status}",
-                    )
-                }
-                .onFailure { error ->
-                    SubscriptionPaymentDebug.log(
-                        "subscription-status FAIL message=${error.message}",
-                    )
-                }
-            result
         } catch (e: CancellationException) {
-            SubscriptionPaymentDebug.log("subscription-status FAIL cancelled=${e.message}")
             throw e
-        } finally {
-            SubscriptionPaymentDebug.log("subscription-status END")
         }
     }
 

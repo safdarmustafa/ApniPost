@@ -87,7 +87,6 @@ import com.apnipost.app.R
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.subscription.checkout.CashfreeSubscriptionCheckout
 import com.apnipost.app.features.subscription.checkout.InstalledUpiApp
-import com.apnipost.app.features.subscription.checkout.SubscriptionPaymentDebug
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -145,13 +144,6 @@ fun SubscriptionScreen(
         uiState.isCheckoutInProgress,
         uiState.showUpiAppPicker,
     ) {
-        SubscriptionPaymentDebug.log(
-            "UI isBusy=$isBusy " +
-                "(isLoading=${uiState.isLoading} isVerifying=${uiState.isVerifying} " +
-                "isCheckoutInProgress=${uiState.isCheckoutInProgress} " +
-                "showUpiPicker=${uiState.showUpiAppPicker} " +
-                "showCancelModal=$showCancelModal)",
-        )
     }
 
     Box(

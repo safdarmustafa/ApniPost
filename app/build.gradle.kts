@@ -1,5 +1,11 @@
 import java.util.Properties
 
+
+
+
+
+
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -35,8 +41,8 @@ android {
         applicationId = "com.apnipost.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.0.6"
+        versionCode = 9
+        versionName = "1.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

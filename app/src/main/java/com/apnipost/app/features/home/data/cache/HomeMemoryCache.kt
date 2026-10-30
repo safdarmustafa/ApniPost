@@ -42,6 +42,18 @@ object HomeMemoryCache {
         }
     }
 
+    /**
+     * Appends [newPosts] to the existing list, deduplicating by id.
+     * No-op if [newPosts] is empty or all ids are already present.
+     */
+    fun appendPosts(newPosts: List<Post>) {
+        val existing = posts ?: return
+        val existingIds = existing.mapTo(mutableSetOf()) { it.id }
+        val deduped = newPosts.filter { it.id !in existingIds }
+        if (deduped.isEmpty()) return
+        posts = existing + deduped
+    }
+
     fun hasCategories(): Boolean = categories != null
 
     fun hasPosts(): Boolean = posts != null

@@ -89,10 +89,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -122,8 +119,7 @@ import com.apnipost.app.features.home.data.model.MediaType
 import com.apnipost.app.features.home.data.model.Post
 import java.io.File
 import java.io.FileOutputStream
-import kotlin.math.max
-import kotlin.math.min
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -132,8 +128,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Same threshold as Home feed video autoplay (≥50% visible ⇒ actively viewed). */
-private const val PostViewedVisibilityFraction = 0.5f
 private val CategoryChipSpacing = 8.dp
 
 /** Category chips wrap onto this many rows; the rest move into the More sheet. */
@@ -149,7 +143,7 @@ private const val FeedBeyondViewportPageCount = 1
 private const val BackgroundExportSettleMs = 1_500L
 
 /** Fraction of a page a slow drag must cover before release moves to the next post. */
-private const val FeedPageSnapThreshold = 0.3f
+private const val FeedPageSnapThreshold = 0.2f
 private val ActionButtonIconSize = 22.dp
 private val ActionButtonHeight = 64.dp
 private val ActionButtonCorner = 14.dp
@@ -1097,9 +1091,9 @@ private fun PostSection(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            // Reels-style feed: one post per page, and a swipe moves at most one
-            // post no matter how fast it is. Only the current page and one on each
-            // side are composed, so a fast flick never spins up a pile of players.
+            // key(selectedCategory) re-creates the pager state at page 0 the same frame
+            // the category changes — no LaunchedEffect delay, no wrong-page flash.
+            key(selectedCategory) {
             val pagerState = rememberPagerState(pageCount = { filteredPosts.size })
             val exportProgress by VisibleBrandedExportCache.progress.collectAsState()
             val pagerFlingBehavior = PagerDefaults.flingBehavior(
@@ -1107,11 +1101,6 @@ private fun PostSection(
                 pagerSnapDistance = PagerSnapDistance.atMost(1),
                 snapPositionalThreshold = FeedPageSnapThreshold,
             )
-            // Reset to first post only on intentional category entry — never on
-            // silent background refresh / soft catalog updates.
-            LaunchedEffect(selectedCategory) {
-                pagerState.scrollToPage(0)
-            }
             VerticalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -1149,6 +1138,7 @@ private fun PostSection(
                         .padding(horizontal = 16.dp),
                 )
             }
+            } // key(selectedCategory)
         }
 
         AnimatedVisibility(
@@ -1315,9 +1305,7 @@ private fun PostFeedItem(
         }
     }
     val context = LocalContext.current
-    val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isActivelyViewed by remember(post.id) { mutableStateOf(false) }
     var trackedCurrentView by remember(post.id) { mutableStateOf(false) }
     var isLifecycleStarted by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -1342,9 +1330,9 @@ private fun PostFeedItem(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Fire once per continuous ≥50% visibility window (same gate as video autoplay).
-    LaunchedEffect(post.id, isActivelyViewed, isLifecycleStarted) {
-        if (!isActivelyViewed) {
+    // Track once per settled page view.
+    LaunchedEffect(post.id, isSettledPage, isLifecycleStarted) {
+        if (!isSettledPage) {
             trackedCurrentView = false
             return@LaunchedEffect
         }
@@ -1371,9 +1359,9 @@ private fun PostFeedItem(
         profileKey,
         templateGeometry,
         retainExportPostIds,
-        isActivelyViewed,
+        isSettledPage,
     ) {
-        if (!isActivelyViewed) return@LaunchedEffect
+        if (!isSettledPage) return@LaunchedEffect
         val geometry = templateGeometry ?: return@LaunchedEffect
         val retainIds = retainExportPostIds.ifEmpty { setOf(post.id) }
         VisibleBrandedExportCache.retainOnly(retainIds)
@@ -1395,24 +1383,7 @@ private fun PostFeedItem(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { coordinates ->
-                if (!coordinates.isAttached) {
-                    isActivelyViewed = false
-                    return@onGloballyPositioned
-                }
-                val bounds = coordinates.boundsInWindow()
-                val viewHeight = view.height.toFloat()
-                if (bounds.height <= 0f || bounds.width <= 0f || viewHeight <= 0f) {
-                    isActivelyViewed = false
-                    return@onGloballyPositioned
-                }
-                val visibleHeight =
-                    min(bounds.bottom, viewHeight) - max(bounds.top, 0f)
-                val fraction = (visibleHeight / bounds.height).coerceIn(0f, 1f)
-                isActivelyViewed = fraction >= PostViewedVisibilityFraction
-            },
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Media fills remaining viewport above actions so one post occupies the screen.

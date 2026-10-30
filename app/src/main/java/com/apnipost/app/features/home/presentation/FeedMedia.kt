@@ -1,6 +1,5 @@
 package com.apnipost.app.features.home.presentation
 
-import android.os.Build
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.foundation.background
@@ -17,10 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -30,23 +26,10 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
-import coil3.gif.AnimatedImageDecoder
-import coil3.gif.GifDecoder
 import com.apnipost.app.R
 import com.apnipost.app.features.home.data.model.MediaType
-import kotlin.math.max
-import kotlin.math.min
-
-/** Minimum on-screen fraction before a video is treated as the active feed item. */
-private const val ActiveVisibilityFraction = 0.5f
-
-/**
- * Start network buffering slightly before autoplay threshold so the first visible
- * (and upcoming) video reaches playable buffer sooner.
- */
-private const val PrebufferVisibilityFraction = 0.08f
 
 /** Start playback after this much media is buffered (default ExoPlayer is 2500ms). */
 private const val BufferForPlaybackMs = 400
@@ -108,11 +91,7 @@ fun FeedVideoPlayer(
     isActive: Boolean = true,
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isInViewport by remember { mutableStateOf(false) }
-    var shouldPrebuffer by remember { mutableStateOf(true) }
-    var hasBeenOnScreen by remember { mutableStateOf(false) }
     var isLifecycleStarted by remember {
         mutableStateOf(
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
@@ -143,42 +122,23 @@ fun FeedVideoPlayer(
             }
     }
 
-    // Keep preparing/buffering when nearly on-screen; autoplay only when this is
-    // the settled feed page and it is actually on screen.
-    LaunchedEffect(shouldPrebuffer, isInViewport, isActive, isLifecycleStarted, exoPlayer) {
-        when {
-            isActive && isInViewport && isLifecycleStarted -> {
-                hasBeenOnScreen = true
-                if (exoPlayer.playbackState == Player.STATE_IDLE) {
-                    exoPlayer.prepare()
-                }
-                FeedVideoPlaybackCoordinator.requestPlay(exoPlayer)
-            }
-            shouldPrebuffer && isLifecycleStarted -> {
-                if (exoPlayer.isPlaying) {
-                    exoPlayer.pause()
-                }
-                FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
-                if (exoPlayer.playbackState == Player.STATE_IDLE) {
-                    exoPlayer.prepare()
-                }
-            }
-            else -> {
-                if (exoPlayer.isPlaying) {
-                    exoPlayer.pause()
-                }
-                FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
-                // A video the user already scrolled past: free its decoder now,
-                // on the playback thread. Otherwise release() on disposal blocks
-                // the main thread ~100-150ms mid-swipe while the codec shuts
-                // down. Scrolling back re-prepares from the disk cache. Upcoming
-                // (never shown) pages keep their prebuffer for instant start.
-                if (hasBeenOnScreen && isLifecycleStarted &&
-                    exoPlayer.playbackState != Player.STATE_IDLE
-                ) {
-                    exoPlayer.stop()
-                }
-            }
+    // isActive = pagerState.settledPage == this page's index, set by the pager.
+    // Adjacent pages (beyondViewportPageCount=1) are always composed but isActive=false —
+    // they buffer silently so the next swipe starts instantly.
+    LaunchedEffect(isActive, isLifecycleStarted, exoPlayer) {
+        if (!isLifecycleStarted) {
+            if (exoPlayer.isPlaying) exoPlayer.pause()
+            FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
+            return@LaunchedEffect
+        }
+        if (isActive) {
+            if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
+            FeedVideoPlaybackCoordinator.requestPlay(exoPlayer)
+        } else {
+            // Not the settled page: pause but keep buffer ready for instant start.
+            if (exoPlayer.isPlaying) exoPlayer.pause()
+            FeedVideoPlaybackCoordinator.notifyPaused(exoPlayer)
+            if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
         }
     }
 
@@ -210,26 +170,7 @@ fun FeedVideoPlayer(
     Box(
         modifier = modifier
             .clipToBounds()
-            .background(Color.Black)
-            .onGloballyPositioned { coordinates ->
-                if (!coordinates.isAttached) {
-                    isInViewport = false
-                    shouldPrebuffer = false
-                    return@onGloballyPositioned
-                }
-                val bounds = coordinates.boundsInWindow()
-                val viewHeight = view.height.toFloat()
-                if (bounds.height <= 0f || bounds.width <= 0f || viewHeight <= 0f) {
-                    isInViewport = false
-                    shouldPrebuffer = false
-                    return@onGloballyPositioned
-                }
-                val visibleHeight =
-                    min(bounds.bottom, viewHeight) - max(bounds.top, 0f)
-                val fraction = (visibleHeight / bounds.height).coerceIn(0f, 1f)
-                isInViewport = fraction >= ActiveVisibilityFraction
-                shouldPrebuffer = fraction >= PrebufferVisibilityFraction
-            },
+            .background(Color.Black),
     ) {
         AndroidView(
             factory = { viewContext ->
@@ -261,7 +202,9 @@ fun FeedVideoPlayer(
 }
 
 /**
- * Animated GIF via Coil’s GIF decoder — same image pipeline, no extra library.
+ * Animated GIF via Coil’s GIF decoder.
+ * Uses the process-wide singleton ImageLoader (configured in ApniPostApplication)
+ * so GIFs share the 200 MB disk cache and are never re-downloaded on scroll.
  */
 @Composable
 fun FeedGifMedia(
@@ -269,25 +212,9 @@ fun FeedGifMedia(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val imageLoader = remember(context) {
-        ImageLoader.Builder(context)
-            .components {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    add(AnimatedImageDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
-            }
-            .build()
-    }
-
-    DisposableEffect(imageLoader) {
-        onDispose { imageLoader.shutdown() }
-    }
-
     AsyncImage(
         model = mediaUrl,
-        imageLoader = imageLoader,
+        imageLoader = SingletonImageLoader.get(context),
         contentDescription = null,
         modifier = modifier,
         contentScale = ContentScale.Crop,

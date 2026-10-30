@@ -11,6 +11,7 @@ import android.graphics.Shader
 import android.net.Uri
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -136,6 +137,7 @@ fun PostTemplateCard(
 
     Box(
         modifier = modifier
+            .background(Color(0xFFF2F4F8))
             .clipToBounds()
             .onGloballyPositioned { cardCoordinates = it },
     ) {
