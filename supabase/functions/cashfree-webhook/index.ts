@@ -6,6 +6,11 @@
  *
  * Does NOT create subscriptions or users.
  * Does NOT activate premium from the client.
+ *
+ * Premium time lives in end_date (see _shared/premium.ts):
+ *   ₹3 AUTH success    → trial until first ₹249 charge + grace
+ *   ₹249 CHARGE success → until next billing date + grace
+ *   failures            → logged only; end_date simply runs out
  */
 
 import "@supabase/functions-js/edge-runtime.d.ts";
@@ -14,6 +19,15 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { handleCorsPreflight } from "../_shared/cors.ts";
 import { requireEnv } from "../_shared/env.ts";
 import { ERROR_CODES } from "../_shared/errors.ts";
+import {
+  addOneCalendarMonth,
+  chargeDayEndWithGrace,
+  FALLBACK_TRIAL_MS,
+  laterOf,
+  MONTHLY_CHARGE_AMOUNT,
+  parseDate,
+  PREMIUM_GRACE_MS,
+} from "../_shared/premium.ts";
 import { errorResponse, successResponse } from "../_shared/response.ts";
 
 type LocalSubscriptionStatus = "pending" | "active" | "cancelled" | "expired";
@@ -136,21 +150,59 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+type PaymentKind = "AUTH" | "CHARGE";
+
 /**
- * Backend-owned paid-through date from webhook processing time + plan duration.
- * trial → +3 days; monthly → +30 days. Unknown plan types return null.
+ * ₹3 authorization vs ₹249 recurring charge. Prefers Cashfree payment_type;
+ * falls back to the amount only when payment_type is missing / unknown.
  */
-function computeEndDateFromPlanType(
-  planType: unknown,
-  from: Date = new Date(),
-): string | null {
-  if (typeof planType !== "string") return null;
-  const normalized = planType.trim().toLowerCase();
-  let days: number | null = null;
-  if (normalized === "trial") days = 3;
-  else if (normalized === "monthly") days = 30;
-  if (days === null) return null;
-  return new Date(from.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
+function classifyPayment(data: Record<string, unknown>): PaymentKind | null {
+  const type = asString(data.payment_type)?.toUpperCase();
+  if (type === "AUTH") return "AUTH";
+  if (type === "CHARGE") return "CHARGE";
+  const amount = Number(data.payment_amount);
+  if (!Number.isFinite(amount)) return null;
+  return amount >= MONTHLY_CHARGE_AMOUNT ? "CHARGE" : "AUTH";
+}
+
+function extractPaymentDate(data: Record<string, unknown>): Date | null {
+  return parseDate(data.payment_initiated_date) ??
+    parseDate(data.payment_schedule_date);
+}
+
+/** A next_schedule_date this close to the charge has not advanced yet. */
+const MIN_NEXT_CYCLE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Trial paid-through for a ₹3 authorization: end of the first ₹249 charge day
+ * (IST) + grace. Without a usable first-charge date, a 1-day trial + grace.
+ */
+function computeTrialEndDate(firstCharge: Date | null, now: Date): Date {
+  if (firstCharge) {
+    const trialEnd = chargeDayEndWithGrace(firstCharge);
+    if (trialEnd.getTime() > now.getTime()) return trialEnd;
+  }
+  return new Date(now.getTime() + FALLBACK_TRIAL_MS + PREMIUM_GRACE_MS);
+}
+
+/**
+ * Paid-through for a successful ₹249 charge: end of Cashfree's next scheduled
+ * debit day + grace. If next_schedule_date has not moved to the next cycle yet,
+ * one calendar month after the charge instead — never "tomorrow".
+ */
+function computeChargeEndDate(nextBilling: Date | null, paidAt: Date): Date {
+  if (
+    nextBilling &&
+    nextBilling.getTime() - paidAt.getTime() >= MIN_NEXT_CYCLE_MS
+  ) {
+    return chargeDayEndWithGrace(nextBilling);
+  }
+  return chargeDayEndWithGrace(addOneCalendarMonth(paidAt));
+}
+
+/** Terminal local states a late / out-of-order event must not reopen. */
+function isTerminalStatus(status: unknown): boolean {
+  return status === "cancelled" || status === "expired";
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -249,7 +301,9 @@ Deno.serve(async (req) => {
 
     const { data: subscription, error: lookupError } = await supabase
       .from("subscriptions")
-      .select("id, status, cashfree_subscription_id, plan_type")
+      .select(
+        "id, status, cashfree_subscription_id, plan_type, end_date, next_billing_date, last_payment_id",
+      )
       .eq("cashfree_subscription_id", merchantSubscriptionId)
       .maybeSingle();
 
@@ -275,34 +329,79 @@ Deno.serve(async (req) => {
     const subscriptionRowId = subscription.id as number;
     let updates: Record<string, unknown> | null = null;
 
+    const existingEnd = parseDate(subscription.end_date);
+
     if (eventType === "SUBSCRIPTION_PAYMENT_SUCCESS") {
       const processedAt = new Date();
+      const paymentId = extractPaymentId(data);
+
+      // Cashfree retries webhooks: the same payment must not extend end_date twice.
+      if (paymentId && paymentId === subscription.last_payment_id) {
+        console.info("cashfree-webhook duplicate payment ignored", {
+          subscriptionRowId,
+          paymentId,
+        });
+        return successResponse("Webhook acknowledged.", {
+          processed: false,
+          reason: "duplicate_payment",
+        });
+      }
+
+      const kind = classifyPayment(data);
+      if (!kind) {
+        console.warn("cashfree-webhook payment kind unknown; not extending", {
+          subscriptionRowId,
+          paymentId,
+          paymentType: data.payment_type,
+          paymentAmount: data.payment_amount,
+        });
+        return successResponse("Webhook acknowledged.", {
+          processed: false,
+          reason: "unknown_payment_kind",
+        });
+      }
+
+      const nextBilling = extractNextBillingDate(data);
       updates = {
-        status: "active" satisfies LocalSubscriptionStatus,
         autopay_enabled: true,
         updated_at: processedAt.toISOString(),
       };
-      const paymentId = extractPaymentId(data);
       if (paymentId) {
         updates.last_payment_id = paymentId;
       }
-      const nextBilling = extractNextBillingDate(data);
       if (nextBilling) {
         updates.next_billing_date = nextBilling;
       }
-      // Backend owns paid-through: renew end_date on every successful payment.
-      const endDate = computeEndDateFromPlanType(
-        subscription.plan_type,
-        processedAt,
-      );
-      if (endDate) {
-        updates.end_date = endDate;
+
+      let computedEnd: Date;
+      if (kind === "CHARGE") {
+        // ₹249 collected: always (re)activate and extend to the next billing date.
+        updates.status = "active" satisfies LocalSubscriptionStatus;
+        computedEnd = computeChargeEndDate(
+          parseDate(nextBilling),
+          extractPaymentDate(data) ?? processedAt,
+        );
       } else {
-        console.warn("cashfree-webhook end_date skipped: unknown plan_type", {
-          subscriptionRowId,
-          planType: subscription.plan_type,
-        });
+        // ₹3 authorization: trial only, until the first ₹249 charge (+ grace).
+        if (!isTerminalStatus(subscription.status)) {
+          updates.status = "active" satisfies LocalSubscriptionStatus;
+        }
+        computedEnd = computeTrialEndDate(
+          parseDate(nextBilling) ?? parseDate(subscription.next_billing_date),
+          processedAt,
+        );
       }
+      // Never shorten an already-earned paid-through date.
+      updates.end_date = (laterOf(existingEnd, computedEnd) ?? computedEnd)
+        .toISOString();
+
+      console.info("cashfree-webhook payment success", {
+        subscriptionRowId,
+        kind,
+        paymentId,
+        amount: data.payment_amount,
+        endDate: updates.end_date,
+      });
     } else if (eventType === "SUBSCRIPTION_STATUS_CHANGED") {
       const cashfreeStatus = extractCashfreeSubscriptionStatus(data);
       if (!cashfreeStatus) {
@@ -326,6 +425,19 @@ Deno.serve(async (req) => {
         });
       }
 
+      // Cancelled / expired mandates cannot resume (Cashfree docs); a late or
+      // replayed ACTIVE must not reopen them.
+      if (localStatus === "active" && isTerminalStatus(subscription.status)) {
+        console.info("cashfree-webhook ignoring ACTIVE for terminal row", {
+          subscriptionRowId,
+          currentStatus: subscription.status,
+        });
+        return successResponse("Webhook acknowledged.", {
+          processed: false,
+          reason: "terminal_status",
+        });
+      }
+
       updates = {
         status: localStatus,
         updated_at: nowIso(),
@@ -337,9 +449,37 @@ Deno.serve(async (req) => {
         if (nextBilling) {
           updates.next_billing_date = nextBilling;
         }
+        // Mandate approved but no payment webhook yet: start the trial once.
+        // Never extends an existing end_date — only payments do that.
+        if (!existingEnd) {
+          updates.end_date = computeTrialEndDate(
+            parseDate(nextBilling) ?? parseDate(subscription.next_billing_date),
+            new Date(),
+          ).toISOString();
+        }
       } else if (localStatus === "cancelled" || localStatus === "expired") {
         updates.autopay_enabled = false;
       }
+    } else if (
+      eventType === "SUBSCRIPTION_PAYMENT_FAILED" ||
+      eventType === "SUBSCRIPTION_PAYMENT_CANCELLED"
+    ) {
+      // No write: UPI retries may still succeed, and Premium lapses on its own
+      // when end_date passes without a successful charge.
+      const failure = asRecord(data.failure_details);
+      console.warn("cashfree-webhook payment not collected", {
+        eventType,
+        subscriptionRowId,
+        paymentId: extractPaymentId(data),
+        paymentType: data.payment_type,
+        amount: data.payment_amount,
+        reason: failure ? failure.failure_reason : null,
+      });
+      return successResponse("Webhook acknowledged.", {
+        processed: false,
+        reason: "payment_not_collected",
+        eventType,
+      });
     } else {
       console.info("cashfree-webhook ignoring event type", {
         eventType,

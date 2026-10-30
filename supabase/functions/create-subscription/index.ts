@@ -9,7 +9,10 @@
  * (no duplicate rows).
  *
  * Does NOT activate premium or handle webhooks.
- * Active subscriptions still return alreadyExists (no new Cashfree create).
+ * Active subscriptions that are still Premium return alreadyExists (no new
+ * Cashfree create). An "active" row whose end_date has passed (₹249 never
+ * collected) is renewed like pending recovery, after its old mandate is
+ * cancelled — so the user can pay again.
  */
 
 import "@supabase/functions-js/edge-runtime.d.ts";
@@ -18,10 +21,12 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   cancelCashfreeSubscription,
   cashfreeFetch,
+  isNonActionableCancelError,
 } from "../_shared/cashfree.ts";
 import { handleCorsPreflight } from "../_shared/cors.ts";
 import { requireEnv } from "../_shared/env.ts";
 import { ERROR_CODES } from "../_shared/errors.ts";
+import { computeIsPremium } from "../_shared/premium.ts";
 import { errorResponse, successResponse } from "../_shared/response.ts";
 import { validateIndianPhone } from "../_shared/validation.ts";
 
@@ -258,7 +263,7 @@ Deno.serve(async (req) => {
 
     const { data: existing, error: existingError } = await supabase
       .from("subscriptions")
-      .select("id, status, cashfree_subscription_id")
+      .select("id, status, cashfree_subscription_id, end_date")
       .eq("user_id", userId)
       .in("status", ["active", "pending"])
       .order("created_at", { ascending: false })
@@ -273,8 +278,12 @@ Deno.serve(async (req) => {
       return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
-    // Active: do not create another Cashfree subscription.
-    if (existing && existing.status === "active") {
+    // Active and still Premium: do not create another Cashfree subscription.
+    if (
+      existing &&
+      existing.status === "active" &&
+      computeIsPremium(existing.status, existing.end_date)
+    ) {
       console.info("create-subscription blocked: existing active subscription", {
         userId,
         status: existing.status,
@@ -284,6 +293,35 @@ Deno.serve(async (req) => {
         status: existing.status,
         subscription_id: existing.cashfree_subscription_id,
       });
+    }
+
+    // Lapsed active (end_date passed, ₹249 not collected): the old mandate must
+    // be stopped before a new one exists, so the user is never double-charged.
+    const isLapsedActive = existing !== null && existing.status === "active";
+    if (isLapsedActive) {
+      const previousCashfreeSubscriptionId =
+        typeof existing.cashfree_subscription_id === "string"
+          ? existing.cashfree_subscription_id.trim()
+          : "";
+      if (previousCashfreeSubscriptionId) {
+        const cleanup = await cancelCashfreeSubscription(
+          previousCashfreeSubscriptionId,
+        );
+        if (!cleanup.success && !isNonActionableCancelError(cleanup.detail)) {
+          console.error("create-subscription lapsed cancel failed; not renewing", {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId,
+            detail: cleanup.detail,
+          });
+          return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
+        }
+        console.info("create-subscription lapsed mandate cancelled", {
+          userId,
+          subscriptionRowId: existing.id,
+          previousCashfreeSubscriptionId,
+        });
+      }
     }
 
     // Pending recovery: best-effort cancel of the OLD Cashfree subscription first.
@@ -355,8 +393,9 @@ Deno.serve(async (req) => {
       return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
-    // Pending recovery: update the SAME row with the new Cashfree subscription.
-    if (existing && existing.status === "pending") {
+    // Pending / lapsed recovery: update the SAME row with the new Cashfree
+    // subscription. end_date is left as-is (already in the past for lapsed rows).
+    if (existing && (existing.status === "pending" || isLapsedActive)) {
       const { error: updateError } = await supabase
         .from("subscriptions")
         .update({
@@ -402,6 +441,8 @@ Deno.serve(async (req) => {
       plan_type: LOCAL_PLAN_TYPE,
       status: "pending",
       cashfree_subscription_id: created.subscriptionId,
+      // First ₹249 debit time; the trial end_date is derived from it.
+      next_billing_date: created.firstChargeTime,
     });
 
     if (insertError) {

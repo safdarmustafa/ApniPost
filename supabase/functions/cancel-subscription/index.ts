@@ -13,7 +13,10 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-import { cancelCashfreeSubscription } from "../_shared/cashfree.ts";
+import {
+  cancelCashfreeSubscription,
+  isNonActionableCancelError,
+} from "../_shared/cashfree.ts";
 import { handleCorsPreflight } from "../_shared/cors.ts";
 import { requireEnv } from "../_shared/env.ts";
 import { ERROR_CODES } from "../_shared/errors.ts";
@@ -22,33 +25,6 @@ import { validateIndianPhone } from "../_shared/validation.ts";
 
 interface CancelSubscriptionBody {
   phone?: unknown;
-}
-
-/**
- * True when Cashfree REJECTS CANCEL because the subscription is already in a
- * terminal / in-flight cancel state — a safe no-op for the caller.
- */
-function isNonActionableCancelError(detail: string | undefined): boolean {
-  if (!detail) return false;
-  const text = detail.toLowerCase();
-  return (
-    text.includes("already cancelled") ||
-    text.includes("already canceled") ||
-    text.includes("already cancelling") ||
-    text.includes("already canceling") ||
-    text.includes("already processed") ||
-    text.includes("already in cancelled") ||
-    text.includes("already in canceled") ||
-    text.includes("subscription is cancelled") ||
-    text.includes("subscription is canceled") ||
-    text.includes("subscription cancelled") ||
-    text.includes("subscription canceled") ||
-    text.includes("status is cancelled") ||
-    text.includes("status is canceled") ||
-    text.includes("customer_cancelled") ||
-    (text.includes("already") && /\bcancell?ed\b/.test(text)) ||
-    (text.includes("already") && /\bcancell?ing\b/.test(text))
-  );
 }
 
 function createServiceClient() {
