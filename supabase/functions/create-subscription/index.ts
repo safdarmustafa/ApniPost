@@ -265,7 +265,7 @@ Deno.serve(async (req) => {
       .from("subscriptions")
       .select("id, status, cashfree_subscription_id, end_date")
       .eq("user_id", userId)
-      .in("status", ["active", "pending"])
+      .in("status", ["active", "pending", "cancelled"])
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -278,25 +278,92 @@ Deno.serve(async (req) => {
       return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
-    // Active and still Premium: do not create another Cashfree subscription.
-    if (
-      existing &&
-      existing.status === "active" &&
-      computeIsPremium(existing.status, existing.end_date)
-    ) {
-      console.info("create-subscription blocked: existing active subscription", {
-        userId,
-        status: existing.status,
-      });
-      return successResponse("An active subscription already exists.", {
-        alreadyExists: true,
-        status: existing.status,
-        subscription_id: existing.cashfree_subscription_id,
-      });
+    // Active: check whether premium is still valid, then verify with Cashfree.
+    if (existing && existing.status === "active") {
+      const stillPremium = computeIsPremium(existing.status, existing.end_date);
+
+      if (stillPremium) {
+        // Within paid period — Option A: check Cashfree in case the user cancelled
+        // their UPI mandate in PhonePe/Paytm. Cashfree only fires
+        // SUBSCRIPTION_STATUS_CHANGED on the next failed debit, so our DB lags.
+        let confirmedActive = true;
+
+        const cashfreeSubId =
+          typeof existing.cashfree_subscription_id === "string"
+            ? existing.cashfree_subscription_id.trim()
+            : "";
+
+        if (cashfreeSubId) {
+          try {
+            const cfSub = await cashfreeFetch<{ subscription_status?: string }>(
+              `/subscriptions/${cashfreeSubId}`,
+              "GET",
+            );
+            const cfStatus =
+              typeof cfSub.subscription_status === "string"
+                ? cfSub.subscription_status.trim().toUpperCase()
+                : "";
+
+            if (cfStatus === "CUSTOMER_CANCELLED" || cfStatus === "CANCELLED") {
+              console.info(
+                "create-subscription active→cancelled sync: Cashfree mandate cancelled",
+                { userId, cashfreeSubId, cfStatus },
+              );
+
+              const { error: syncError } = await supabase
+                .from("subscriptions")
+                .update({
+                  status: "cancelled",
+                  autopay_enabled: false,
+                  updated_at: nowIso(),
+                })
+                .eq("id", existing.id);
+
+              if (syncError) {
+                console.warn(
+                  "create-subscription active→cancelled sync DB write failed, proceeding",
+                  { userId, message: syncError.message },
+                );
+              }
+
+              existing.status = "cancelled";
+              confirmedActive = false;
+            } else {
+              console.info("create-subscription Cashfree status confirmed active", {
+                userId,
+                cashfreeSubId,
+                cfStatus,
+              });
+            }
+          } catch (fetchError) {
+            const detail =
+              fetchError instanceof Error
+                ? fetchError.message
+                : String(fetchError);
+            console.warn(
+              "create-subscription Cashfree status check failed, treating as active",
+              { userId, cashfreeSubId, detail },
+            );
+          }
+        }
+
+        if (confirmedActive) {
+          console.info("create-subscription blocked: existing active subscription", {
+            userId,
+          });
+          return successResponse("An active subscription already exists.", {
+            alreadyExists: true,
+            status: "active",
+            subscription_id: existing.cashfree_subscription_id,
+          });
+        }
+        // confirmedActive = false → Cashfree mandate cancelled, fall through to recovery.
+      }
+      // !stillPremium → lapsed active: end_date has passed, treat like pending recovery.
     }
 
-    // Lapsed active (end_date passed, ₹249 not collected): the old mandate must
-    // be stopped before a new one exists, so the user is never double-charged.
+    // Lapsed active (end_date passed): cancel the old mandate before creating a new one
+    // so the user is never double-charged.
     const isLapsedActive = existing !== null && existing.status === "active";
     if (isLapsedActive) {
       const previousCashfreeSubscriptionId =
@@ -324,8 +391,8 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Pending recovery: best-effort cancel of the OLD Cashfree subscription first.
-    if (existing && existing.status === "pending") {
+    // Pending / cancelled recovery: best-effort cancel of the OLD Cashfree subscription first.
+    if (existing && (existing.status === "pending" || existing.status === "cancelled")) {
       const previousCashfreeSubscriptionId =
         typeof existing.cashfree_subscription_id === "string"
           ? existing.cashfree_subscription_id.trim()
@@ -393,9 +460,9 @@ Deno.serve(async (req) => {
       return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
     }
 
-    // Pending / lapsed recovery: update the SAME row with the new Cashfree
-    // subscription. end_date is left as-is (already in the past for lapsed rows).
-    if (existing && (existing.status === "pending" || isLapsedActive)) {
+    // Pending / cancelled / lapsed recovery: update the SAME row with the new
+    // Cashfree subscription. end_date is left as-is for lapsed rows.
+    if (existing && (existing.status === "pending" || existing.status === "cancelled" || isLapsedActive)) {
       const { error: updateError } = await supabase
         .from("subscriptions")
         .update({
@@ -421,7 +488,7 @@ Deno.serve(async (req) => {
         return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
       }
 
-      console.info("create-subscription pending recovered", {
+      console.info("create-subscription pending/cancelled recovered", {
         userId,
         subscriptionRowId: existing.id,
         previousCashfreeSubscriptionId: existing.cashfree_subscription_id,
