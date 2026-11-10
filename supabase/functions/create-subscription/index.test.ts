@@ -6,6 +6,7 @@
  *   active + Cashfree CUSTOMER_CANCELLED → update (Option A: mandate cancelled in UPI app)
  *   active + Cashfree ACTIVE → alreadyExists
  *   active + Cashfree fetch error → alreadyExists (safe default)
+ *   active + lapsed end_date → update (re-subscribe, best-effort cancel)
  *   pending   → existing row updated (recovery path)
  *   cancelled → existing row updated (the bug fix — was failing with insert unique violation)
  *   none      → fresh insert
@@ -229,4 +230,113 @@ Deno.test("Option A: active + Cashfree fetch error (null) → alreadyExists (saf
     );
   }
   console.log("✓ active + Cashfree fetch error → alreadyExists safe default (Option A)");
+});
+
+// ---------------------------------------------------------------------------
+// Lapsed active: end_date passed → re-subscribe (best-effort cancel)
+// ---------------------------------------------------------------------------
+
+interface ExistingRowWithEndDate extends ExistingRow {
+  end_date: string | null;
+}
+
+function computeIsPremium(status: string, endDate: string | null): boolean {
+  if (status !== "active" && status !== "cancelled") return false;
+  if (!endDate) return false;
+  const end = Date.parse(endDate);
+  if (Number.isNaN(end)) return false;
+  return Date.now() < end;
+}
+
+/**
+ * Mirrors the full routing logic including lapsed-active detection.
+ * cancelSuccess simulates whether the Cashfree cancel call succeeds.
+ */
+function resolveWithLapsedCheck(
+  existing: ExistingRowWithEndDate | null,
+  cancelSuccess: boolean,
+): HandlerResult {
+  if (!existing) {
+    return { path: "insert" };
+  }
+
+  if (existing.status === "active") {
+    const stillPremium = computeIsPremium(existing.status, existing.end_date);
+    if (stillPremium) {
+      return { path: "alreadyExists", rowId: existing.id };
+    }
+    // Lapsed active: best-effort cancel, always proceed to update.
+    // Cancel failure must NOT block re-subscribe.
+    return { path: "update", rowId: existing.id };
+  }
+
+  if (existing.status === "pending" || existing.status === "cancelled") {
+    return { path: "update", rowId: existing.id };
+  }
+
+  return { path: "insert" };
+}
+
+Deno.test("lapsed active (end_date in past) → update (re-subscribe)", () => {
+  const existing: ExistingRowWithEndDate = {
+    id: 12,
+    status: "active",
+    cashfree_subscription_id: "apnipost_99_lapsed",
+    end_date: "2020-01-01T00:00:00.000Z",
+  };
+  const result = resolveWithLapsedCheck(existing, true);
+  if (result.path !== "update") {
+    throw new Error(
+      `Expected update for lapsed active, got ${result.path}. ` +
+      `User with expired end_date must be allowed to re-subscribe.`,
+    );
+  }
+  if (result.rowId !== 12) throw new Error(`Expected rowId 12, got ${result.rowId}`);
+  console.log("✓ lapsed active (end_date past) → update");
+});
+
+Deno.test("lapsed active + cancel failure → update (best-effort, never blocks)", () => {
+  const existing: ExistingRowWithEndDate = {
+    id: 13,
+    status: "active",
+    cashfree_subscription_id: "apnipost_100_stuck",
+    end_date: "2020-06-15T00:00:00.000Z",
+  };
+  const result = resolveWithLapsedCheck(existing, false);
+  if (result.path !== "update") {
+    throw new Error(
+      `Expected update even when cancel fails, got ${result.path}. ` +
+      `Cancel failure must not block re-subscribe — a stuck mandate is reconcilable, a stuck user is not.`,
+    );
+  }
+  console.log("✓ lapsed active + cancel failure → update (best-effort)");
+});
+
+Deno.test("lapsed active + null end_date → update (no premium without end_date)", () => {
+  const existing: ExistingRowWithEndDate = {
+    id: 14,
+    status: "active",
+    cashfree_subscription_id: "apnipost_101_noend",
+    end_date: null,
+  };
+  const result = resolveWithLapsedCheck(existing, true);
+  if (result.path !== "update") {
+    throw new Error(`Expected update for null end_date, got ${result.path}`);
+  }
+  console.log("✓ lapsed active + null end_date → update");
+});
+
+Deno.test("active + end_date in future → alreadyExists (still premium)", () => {
+  const futureDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const existing: ExistingRowWithEndDate = {
+    id: 15,
+    status: "active",
+    cashfree_subscription_id: "apnipost_102_live",
+    end_date: futureDate,
+  };
+  const result = resolveWithLapsedCheck(existing, true);
+  if (result.path !== "alreadyExists") {
+    throw new Error(`Expected alreadyExists for future end_date, got ${result.path}`);
+  }
+  console.log("✓ active + future end_date → alreadyExists (still premium)");
 });

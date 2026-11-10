@@ -362,32 +362,46 @@ Deno.serve(async (req) => {
       // !stillPremium → lapsed active: end_date has passed, treat like pending recovery.
     }
 
-    // Lapsed active (end_date passed): cancel the old mandate before creating a new one
-    // so the user is never double-charged.
+    // Lapsed active (end_date passed): best-effort cancel of the old mandate
+    // before creating a new one. Cancel failure must not block the user from
+    // re-subscribing — a stuck mandate is reconcilable, a stuck user is not.
     const isLapsedActive = existing !== null && existing.status === "active";
     if (isLapsedActive) {
       const previousCashfreeSubscriptionId =
         typeof existing.cashfree_subscription_id === "string"
           ? existing.cashfree_subscription_id.trim()
           : "";
-      if (previousCashfreeSubscriptionId) {
+      if (!previousCashfreeSubscriptionId) {
+        console.info("create-subscription lapsed cleanup skipped", {
+          userId,
+          subscriptionRowId: existing.id,
+          reason: "missing cashfree_subscription_id",
+        });
+      } else {
         const cleanup = await cancelCashfreeSubscription(
           previousCashfreeSubscriptionId,
         );
-        if (!cleanup.success && !isNonActionableCancelError(cleanup.detail)) {
-          console.error("create-subscription lapsed cancel failed; not renewing", {
+        if (cleanup.skipped) {
+          console.info("create-subscription lapsed cleanup skipped", {
             userId,
             subscriptionRowId: existing.id,
             previousCashfreeSubscriptionId,
             detail: cleanup.detail,
           });
-          return errorResponse(ERROR_CODES.INTERNAL_SERVER_ERROR);
+        } else if (cleanup.success) {
+          console.info("create-subscription lapsed mandate cancelled", {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId,
+          });
+        } else {
+          console.warn("create-subscription lapsed cancel failed; proceeding with new subscription", {
+            userId,
+            subscriptionRowId: existing.id,
+            previousCashfreeSubscriptionId,
+            detail: cleanup.detail,
+          });
         }
-        console.info("create-subscription lapsed mandate cancelled", {
-          userId,
-          subscriptionRowId: existing.id,
-          previousCashfreeSubscriptionId,
-        });
       }
     }
 
