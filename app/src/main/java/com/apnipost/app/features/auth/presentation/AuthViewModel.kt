@@ -1,8 +1,10 @@
 package com.apnipost.app.features.auth.presentation
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.R
 import com.apnipost.app.core.analytics.AnalyticsConstants
 import com.apnipost.app.core.analytics.AnalyticsEvent
 import com.apnipost.app.core.analytics.AnalyticsManager
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class AuthViewModel(
+    private val appContext: Context,
     private val repository: AuthRepository = AuthRepository(),
     private val sessionManager: SessionManager? = null,
     initialPhone: String = "",
@@ -75,7 +78,7 @@ class AuthViewModel(
         }
         if (phone.isEmpty()) {
             _uiState.update {
-                it.copy(errorMessage = "Please enter a valid Indian mobile number.")
+                it.copy(errorMessage = appContext.getString(R.string.error_valid_indian_mobile))
             }
             return
         }
@@ -117,11 +120,15 @@ class AuthViewModel(
         val phone = state.normalizedPhone
         val otp = state.otp
         if (phone.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Missing phone number. Go back and try again.") }
+            _uiState.update {
+                it.copy(errorMessage = appContext.getString(R.string.error_missing_phone_go_back))
+            }
             return
         }
         if (otp.length != AuthUiState.OTP_LENGTH) {
-            _uiState.update { it.copy(errorMessage = "Please enter the 6-digit OTP.") }
+            _uiState.update {
+                it.copy(errorMessage = appContext.getString(R.string.error_enter_otp))
+            }
             return
         }
 
@@ -156,7 +163,9 @@ class AuthViewModel(
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
-                                    errorMessage = "Invalid complete-login response.",
+                                    errorMessage = appContext.getString(
+                                        R.string.error_invalid_complete_login,
+                                    ),
                                 )
                             }
                             return@onSuccess
@@ -166,7 +175,9 @@ class AuthViewModel(
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
-                                    errorMessage = "Session is unavailable.",
+                                    errorMessage = appContext.getString(
+                                        R.string.error_session_unavailable,
+                                    ),
                                 )
                             }
                             return@onSuccess
@@ -247,9 +258,9 @@ class AuthViewModel(
     private fun Throwable?.toUserMessage(): String {
         val message = (this as? AuthException)?.message
             ?: this?.message
-            ?: return "Something went wrong. Please try again."
+            ?: return appContext.getString(R.string.error_generic)
         if (isOfflineOrNetworkFailure(message, this)) {
-            return NETWORK_USER_MESSAGE
+            return appContext.getString(R.string.error_network_check)
         }
         // Never surface raw HTTP/URL/timeout traces on auth screens.
         if (message.contains("http", ignoreCase = true) ||
@@ -257,10 +268,10 @@ class AuthViewModel(
             message.contains("request_timeout", ignoreCase = true) ||
             message.contains("url=", ignoreCase = true)
         ) {
-            return NETWORK_USER_MESSAGE
+            return appContext.getString(R.string.error_network_check)
         }
         if (message.length > 120) {
-            return "Something went wrong. Please try again."
+            return appContext.getString(R.string.error_generic)
         }
         return message
     }
@@ -288,12 +299,8 @@ class AuthViewModel(
             haystack.contains("httprequesttimeoutexception")
     }
 
-    companion object {
-        private const val NETWORK_USER_MESSAGE =
-            "Internet connection check karein aur dobara try karein."
-    }
-
     class Factory(
+        private val appContext: Context,
         private val initialPhone: String = "",
         private val startResendTimer: Boolean = false,
         private val repository: AuthRepository = AuthRepository(),
@@ -303,6 +310,7 @@ class AuthViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(AuthViewModel::class.java)) {
                 return AuthViewModel(
+                    appContext = appContext.applicationContext,
                     repository = repository,
                     sessionManager = sessionManager,
                     initialPhone = initialPhone,

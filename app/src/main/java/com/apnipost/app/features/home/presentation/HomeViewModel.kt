@@ -8,6 +8,7 @@ import androidx.core.net.toFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.R
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.features.auth.data.remote.toUserSession
 import com.apnipost.app.features.auth.data.repository.AuthException
@@ -197,7 +198,7 @@ class HomeViewModel(
                                 categories = emptyList(),
                                 isLoadingCategories = false,
                                 categoriesError = error.message
-                                    ?: "Could not load categories. Please try again.",
+                                    ?: appContext.getString(R.string.error_could_not_load_categories),
                             )
                         }
                     }
@@ -247,7 +248,7 @@ class HomeViewModel(
                             it.copy(
                                 isLoadingPosts = false,
                                 postsError = error.message
-                                    ?: "Could not load posts. Please try again.",
+                                    ?: appContext.getString(R.string.error_could_not_load_posts),
                             )
                         }
                     }
@@ -334,7 +335,9 @@ class HomeViewModel(
                 val name = session?.name.orEmpty()
                 if (phone.isBlank()) {
                     _uiState.update {
-                        it.copy(photoUploadError = "Missing phone number.")
+                        it.copy(
+                            photoUploadError = appContext.getString(R.string.error_missing_phone),
+                        )
                     }
                     return@launch
                 }
@@ -343,7 +346,9 @@ class HomeViewModel(
                 if (jpegBytes == null || jpegBytes.isEmpty()) {
                     _uiState.update {
                         it.copy(
-                            photoUploadError = "Could not read the selected image. Please try again.",
+                            photoUploadError = appContext.getString(
+                                R.string.error_could_not_read_image,
+                            ),
                         )
                     }
                     return@launch
@@ -425,7 +430,7 @@ class HomeViewModel(
     private fun Throwable.toUserMessage(): String {
         return (this as? AuthException)?.message
             ?: message
-            ?: "Something went wrong. Please try again."
+            ?: appContext.getString(R.string.error_generic)
     }
 
     class Factory(

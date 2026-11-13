@@ -300,7 +300,9 @@ fun HomeScreen(
         if (isAwaitingPhotoUploadResult && !isUploadingPhoto) {
             isAwaitingPhotoUploadResult = false
             if (photoUploadError.isNullOrBlank()) {
-                snackbarHostState.showSnackbar("Profile photo updated")
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.home_profile_photo_updated),
+                )
             }
         }
     }
@@ -1154,7 +1156,7 @@ private fun PostSection(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "No templates found",
+                    text = stringResource(R.string.home_empty_templates),
                     style = MaterialTheme.typography.bodyLarge,
                     color = HomeOnSurfaceMuted,
                     textAlign = TextAlign.Center,
@@ -1182,7 +1184,7 @@ private fun PostsLoadingCard(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Loading posts...",
+                text = stringResource(R.string.home_loading_posts),
                 style = MaterialTheme.typography.bodyMedium,
                 color = HomeOnSurfaceMuted,
             )

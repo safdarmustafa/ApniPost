@@ -2,9 +2,10 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Same as values/themes.xml, plus the Android 12+ system splash in brand colours. -->
-    <style name="Theme.ApniPost" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.ApniPost" parent="Theme.AppCompat.Light.NoActionBar">
         <!-- Launch window: plain brand blue; SplashScreen animates the logo in. -->
         <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
         <!-- White UI only: stop OEM / system "force dark" from inverting the app. -->
         <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>

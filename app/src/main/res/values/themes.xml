@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.ApniPost" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- AppCompat parent required for AppCompatDelegate.setApplicationLocales. -->
+    <style name="Theme.ApniPost" parent="Theme.AppCompat.Light.NoActionBar">
         <!-- Launch window: plain brand blue; SplashScreen animates the logo in. -->
         <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
         <!-- White UI only: stop OEM / system "force dark" from inverting the app. -->
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>

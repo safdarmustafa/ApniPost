@@ -107,7 +107,7 @@ private fun AuthFeatureCard(
             painter = painterResource(
                 id = R.drawable.apnipost_logo_login_fit,
             ),
-            contentDescription = "ApniPost Preview",
+            contentDescription = stringResource(R.string.auth_preview_content_description),
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(20.dp)),

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Warning
@@ -74,6 +75,7 @@ import com.apnipost.app.BuildConfig
 import com.apnipost.app.R
 import com.apnipost.app.core.image.rememberProfilePhotoModel
 import com.apnipost.app.core.theme.ApniPostTheme
+import com.apnipost.app.ui.language.LanguagePickerSheet
 
 private val ProfileCardRadius = 16.dp
 private val ProfileAccentBlue = Color(0xFF4A7DFF)
@@ -94,7 +96,7 @@ fun ProfileScreen(
     profilePhotoUri: Uri? = null,
     membershipUiState: MembershipUiState = MembershipUiState.Loading,
     isCancellingAutoRenewal: Boolean = false,
-    cancelToastMessage: String? = null,
+    cancelToastMessageRes: Int? = null,
     cancelToastNonce: Long = 0L,
     modifier: Modifier = Modifier,
     onEditProfileClick: () -> Unit = {},
@@ -111,6 +113,7 @@ fun ProfileScreen(
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
+    var showLanguageSheet by remember { mutableStateOf(false) }
     // Ignore toasts already present when Profile opens (shared SubscriptionViewModel).
     val initialCancelToastNonce = remember { cancelToastNonce }
 
@@ -118,8 +121,12 @@ fun ProfileScreen(
         if (cancelToastNonce == 0L || cancelToastNonce == initialCancelToastNonce) {
             return@LaunchedEffect
         }
-        val message = cancelToastMessage ?: return@LaunchedEffect
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        val resId = cancelToastMessageRes ?: return@LaunchedEffect
+        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
+    }
+
+    if (showLanguageSheet) {
+        LanguagePickerSheet(onDismiss = { showLanguageSheet = false })
     }
 
     Column(
@@ -158,6 +165,7 @@ fun ProfileScreen(
 
         ProfileSettingsSection(
             onEditProfileClick = onEditProfileClick,
+            onLanguageClick = { showLanguageSheet = true },
             onShareAppClick = onShareAppClick,
             onAboutAppClick = onAboutAppClick,
             onPrivacyPolicyClick = onPrivacyPolicyClick,
@@ -348,6 +356,7 @@ private fun MembershipSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun ProfileSettingsSection(
     onEditProfileClick: () -> Unit,
+    onLanguageClick: () -> Unit,
     onShareAppClick: () -> Unit,
     onAboutAppClick: () -> Unit,
     onPrivacyPolicyClick: () -> Unit,
@@ -362,6 +371,12 @@ private fun ProfileSettingsSection(
             icon = Icons.Outlined.Edit,
             label = stringResource(R.string.profile_edit_profile),
             onClick = onEditProfileClick,
+        )
+        ProfileMenuDivider()
+        ProfileMenuItem(
+            icon = Icons.Outlined.Language,
+            label = stringResource(R.string.language_title),
+            onClick = onLanguageClick,
         )
         ProfileMenuDivider()
         ProfileMenuItem(

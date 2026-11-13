@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -94,6 +95,7 @@ fun SplashScreen(
     var attempt by remember { mutableIntStateOf(0) }
     val markReveal = remember { Animatable(0f) }
     val wordmarkReveal = remember { Animatable(0f) }
+    val context = LocalContext.current
 
     SplashSystemBars(onBlueBackground = errorMessage == null)
 
@@ -141,6 +143,7 @@ fun SplashScreen(
                     premium.cancel()
                     holdSplash.await()
                     errorMessage = userFacingStartupError(
+                        context = context,
                         reason = result.reason,
                         cause = result.cause,
                     )
@@ -202,7 +205,7 @@ fun SplashScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(onClick = { attempt += 1 }) {
-                    Text(text = "Retry")
+                    Text(text = stringResource(R.string.splash_retry))
                 }
             }
         }
@@ -273,20 +276,24 @@ private fun SplashScreenPreview() {
  * Maps raw startup/network failures to a short user-facing message.
  * Does not change startup behavior — only Splash copy.
  */
-private fun userFacingStartupError(reason: String, cause: Throwable?): String {
+private fun userFacingStartupError(
+    context: android.content.Context,
+    reason: String,
+    cause: Throwable?,
+): String {
     if (isOfflineOrNetworkFailure(reason, cause)) {
-        return "No internet connection.\nPlease check your network and try again."
+        return context.getString(R.string.splash_error_offline)
     }
     val trimmed = reason.trim()
     if (trimmed.isEmpty()) {
-        return "Could not start the app. Please try again."
+        return context.getString(R.string.splash_error_generic)
     }
     // Avoid dumping long technical HTTP/URL traces to the user.
     if (trimmed.contains("http", ignoreCase = true) ||
         trimmed.contains("supabase", ignoreCase = true) ||
         trimmed.length > 120
     ) {
-        return "Could not start the app. Please try again."
+        return context.getString(R.string.splash_error_generic)
     }
     return trimmed
 }

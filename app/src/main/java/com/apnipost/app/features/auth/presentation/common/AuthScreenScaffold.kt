@@ -19,15 +19,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.apnipost.app.R
 import com.apnipost.app.core.theme.AuthGradientBottom
 import com.apnipost.app.core.theme.AuthGradientTop
 import com.apnipost.app.core.theme.AuthSheet
 import com.apnipost.app.core.theme.AuthTextMuted
 import com.apnipost.app.core.theme.AuthTextPrimary
+import com.apnipost.app.ui.language.RememberLanguageCoverColor
 
 internal val AuthSheetTopRadius = 32.dp
 internal val AuthHorizontalPadding = 24.dp
@@ -36,6 +39,9 @@ internal val AuthContentMaxWidth = 420.dp
 /**
  * Shared auth chrome used by Login and OTP:
  * gradient hero + language chip + feature card + tagline + white bottom sheet.
+ *
+ * Registers brand-blue language cover so EN|हिं toggles cover blue→blue
+ * instead of flashing white/black over the hero.
  */
 @Composable
 fun AuthScreenScaffold(
@@ -44,6 +50,7 @@ fun AuthScreenScaffold(
     showLanguageChip: Boolean = true,
     bottomSheetContent: @Composable ColumnScope.() -> Unit,
 ) {
+    RememberLanguageCoverColor(colorResource(R.color.splash_background))
     Box(
         modifier = modifier
             .fillMaxSize()

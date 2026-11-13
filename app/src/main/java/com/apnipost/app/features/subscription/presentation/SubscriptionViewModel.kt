@@ -1,8 +1,10 @@
 package com.apnipost.app.features.subscription.presentation
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.R
 import com.apnipost.app.core.analytics.AnalyticsEvent
 import com.apnipost.app.core.analytics.AnalyticsManager
 import com.apnipost.app.core.session.manager.SessionManager
@@ -29,10 +31,11 @@ data class SubscriptionUiState(
     val isCancellingAutoRenewal: Boolean = false,
     /** Cashfree cancel / checkout failure — Retry Payment / Not Now modal. */
     val showPaymentCancelled: Boolean = false,
-    val errorMessage: String? = null,
-    val infoMessage: String? = null,
-    /** One-shot Hinglish toast after Cashfree Failure/Cancel (Screen shows Toast). */
-    val toastMessage: String? = null,
+    /** Localized via [androidx.compose.ui.res.stringResource] in the UI. */
+    @StringRes val errorMessageRes: Int? = null,
+    @StringRes val infoMessageRes: Int? = null,
+    /** One-shot toast after Cashfree Failure/Cancel (Screen shows Toast). */
+    @StringRes val toastMessageRes: Int? = null,
     val toastNonce: Long = 0L,
     /** Show installed-UPI-app picker for the cached subscription session. */
     val showUpiAppPicker: Boolean = false,
@@ -101,11 +104,11 @@ class SubscriptionViewModel(
     }
 
     fun consumeError() {
-        _uiState.update { it.copy(errorMessage = null) }
+        _uiState.update { it.copy(errorMessageRes = null) }
     }
 
     fun consumeInfo() {
-        _uiState.update { it.copy(infoMessage = null) }
+        _uiState.update { it.copy(infoMessageRes = null) }
     }
 
     fun consumeUpiIntentReady() {
@@ -142,8 +145,8 @@ class SubscriptionViewModel(
                 upiIntentReady = null,
                 isCheckoutInProgress = false,
                 isLoading = false,
-                errorMessage = MSG_NO_UPI_APP,
-                infoMessage = null,
+                errorMessageRes = R.string.sub_msg_no_upi_app,
+                infoMessageRes = null,
             )
         }
     }
@@ -162,7 +165,7 @@ class SubscriptionViewModel(
                     showUpiAppPicker = false,
                     upiIntentReady = null,
                     isCheckoutInProgress = false,
-                    errorMessage = MSG_SESSION_EXPIRED,
+                    errorMessageRes = R.string.sub_msg_session_expired,
                 )
             }
             return
@@ -174,8 +177,8 @@ class SubscriptionViewModel(
         _uiState.update {
             it.copy(
                 showUpiAppPicker = false,
-                errorMessage = null,
-                infoMessage = null,
+                errorMessageRes = null,
+                infoMessageRes = null,
                 isLoading = false,
                 isVerifying = false,
                 isCheckoutInProgress = true,
@@ -192,14 +195,14 @@ class SubscriptionViewModel(
     fun refreshStatus(showLoading: Boolean = false) {
         if (phone.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = MSG_PHONE_MISSING)
+                it.copy(errorMessageRes = R.string.sub_msg_phone_missing)
             }
             return
         }
         viewModelScope.launch {
             if (showLoading) {
                 _uiState.update {
-                    it.copy(isLoading = true, errorMessage = null, infoMessage = null)
+                    it.copy(isLoading = true, errorMessageRes = null, infoMessageRes = null)
                 }
             }
             repository.getSubscriptionStatus(phone)
@@ -210,7 +213,7 @@ class SubscriptionViewModel(
                             isLoading = false,
                             isPremium = data.isPremium,
                             status = data.status,
-                            errorMessage = null,
+                            errorMessageRes = null,
                             showPaymentCancelled = if (data.isPremium) false else it.showPaymentCancelled,
                         )
                     }
@@ -222,7 +225,7 @@ class SubscriptionViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = hinglishFromThrowable(error, MSG_STATUS_LOAD_FAIL),
+                            errorMessageRes = hinglishFromThrowable(error, R.string.sub_msg_status_load_fail),
                         )
                     }
                 }
@@ -236,7 +239,7 @@ class SubscriptionViewModel(
     fun onCancelAutoRenewal() {
         if (phone.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = MSG_PHONE_MISSING)
+                it.copy(errorMessageRes = R.string.sub_msg_phone_missing)
             }
             return
         }
@@ -246,8 +249,8 @@ class SubscriptionViewModel(
             _uiState.update {
                 it.copy(
                     isCancellingAutoRenewal = true,
-                    errorMessage = null,
-                    infoMessage = null,
+                    errorMessageRes = null,
+                    infoMessageRes = null,
                 )
             }
             try {
@@ -255,8 +258,8 @@ class SubscriptionViewModel(
                     .onSuccess {
                         _uiState.update {
                             it.copy(
-                                infoMessage = MSG_CANCEL_SUBMITTED,
-                                toastMessage = MSG_CANCEL_SUBMITTED,
+                                infoMessageRes = R.string.sub_msg_cancel_submitted,
+                                toastMessageRes = R.string.sub_msg_cancel_submitted,
                                 toastNonce = it.toastNonce + 1,
                             )
                         }
@@ -264,11 +267,11 @@ class SubscriptionViewModel(
                         refreshStatus()
                     }
                     .onFailure { error ->
-                        val message = hinglishFromThrowable(error, MSG_CANCEL_FAIL)
+                        val message = hinglishFromThrowable(error, R.string.sub_msg_cancel_fail)
                         _uiState.update {
                             it.copy(
-                                errorMessage = message,
-                                toastMessage = message,
+                                errorMessageRes = message,
+                                toastMessageRes = message,
                                 toastNonce = it.toastNonce + 1,
                             )
                         }
@@ -282,7 +285,7 @@ class SubscriptionViewModel(
     fun onContinueClick() {
         if (phone.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = MSG_PHONE_MISSING)
+                it.copy(errorMessageRes = R.string.sub_msg_phone_missing)
             }
             return
         }
@@ -300,8 +303,8 @@ class SubscriptionViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = true,
-                    errorMessage = null,
-                    infoMessage = null,
+                    errorMessageRes = null,
+                    infoMessageRes = null,
                     showPaymentCancelled = false,
                 )
             }
@@ -315,7 +318,7 @@ class SubscriptionViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = hinglishFromThrowable(error, MSG_CREATE_FAIL),
+                            errorMessageRes = hinglishFromThrowable(error, R.string.sub_msg_create_fail),
                             showPaymentCancelled = false,
                         )
                     }
@@ -328,8 +331,8 @@ class SubscriptionViewModel(
         _uiState.update {
             it.copy(
                 showPaymentCancelled = false,
-                errorMessage = null,
-                infoMessage = null,
+                errorMessageRes = null,
+                infoMessageRes = null,
                 isLoading = false,
                 isVerifying = false,
                 isCheckoutInProgress = false,
@@ -346,7 +349,7 @@ class SubscriptionViewModel(
             _uiState.update {
                 it.copy(
                     showPaymentCancelled = false,
-                    errorMessage = MSG_PHONE_MISSING,
+                    errorMessageRes = R.string.sub_msg_phone_missing,
                 )
             }
             return
@@ -357,8 +360,8 @@ class SubscriptionViewModel(
         _uiState.update {
             it.copy(
                 showPaymentCancelled = false,
-                errorMessage = null,
-                infoMessage = null,
+                errorMessageRes = null,
+                infoMessageRes = null,
                 isLoading = false,
                 isVerifying = false,
             )
@@ -380,7 +383,7 @@ class SubscriptionViewModel(
 
     fun onCheckoutLaunchFailed(@Suppress("UNUSED_PARAMETER") message: String) {
         userCheckoutArmed = false
-        trackPaymentFailed(message.ifBlank { MSG_CHECKOUT_OPEN_FAIL })
+        trackPaymentFailed(message.ifBlank { "checkout_open_fail" })
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -389,8 +392,8 @@ class SubscriptionViewModel(
                 showUpiAppPicker = false,
                 upiIntentReady = null,
                 showPaymentCancelled = false,
-                errorMessage = MSG_CHECKOUT_OPEN_FAIL,
-                infoMessage = null,
+                errorMessageRes = R.string.sub_msg_checkout_open_fail,
+                infoMessageRes = null,
             )
         }
     }
@@ -418,8 +421,8 @@ class SubscriptionViewModel(
                 isVerifying = false,
                 isCheckoutInProgress = false,
                 showPaymentCancelled = false,
-                errorMessage = null,
-                infoMessage = null,
+                errorMessageRes = null,
+                infoMessageRes = null,
                 upiIntentReady = null,
                 showUpiAppPicker = true,
             )
@@ -448,8 +451,8 @@ class SubscriptionViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = null,
-                            infoMessage = null,
+                            errorMessageRes = null,
+                            infoMessageRes = null,
                             showPaymentCancelled = false,
                             showUpiAppPicker = false,
                             upiIntentReady = null,
@@ -469,8 +472,8 @@ class SubscriptionViewModel(
                             showPaymentCancelled = false,
                             showUpiAppPicker = false,
                             upiIntentReady = null,
-                            errorMessage = MSG_SESSION_EXPIRED,
-                            infoMessage = null,
+                            errorMessageRes = R.string.sub_msg_session_expired,
+                            infoMessageRes = null,
                         )
                     }
                 }
@@ -479,8 +482,8 @@ class SubscriptionViewModel(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = null,
-                            infoMessage = MSG_ALREADY_EXISTS,
+                            errorMessageRes = null,
+                            infoMessageRes = R.string.sub_msg_already_exists,
                             showPaymentCancelled = false,
                             showUpiAppPicker = false,
                             upiIntentReady = null,
@@ -503,7 +506,7 @@ class SubscriptionViewModel(
                     showPaymentCancelled = false,
                     showUpiAppPicker = false,
                     upiIntentReady = null,
-                    errorMessage = MSG_SESSION_INCOMPLETE,
+                    errorMessageRes = R.string.sub_msg_session_incomplete,
                 )
             }
             return
@@ -522,8 +525,8 @@ class SubscriptionViewModel(
                 isVerifying = false,
                 isCheckoutInProgress = false,
                 showPaymentCancelled = false,
-                errorMessage = null,
-                infoMessage = null,
+                errorMessageRes = null,
+                infoMessageRes = null,
                 upiIntentReady = null,
                 showUpiAppPicker = true,
             )
@@ -549,8 +552,8 @@ class SubscriptionViewModel(
                                 it.copy(
                                     isCheckoutInProgress = false,
                                     isVerifying = true,
-                                    infoMessage = MSG_VERIFYING,
-                                    errorMessage = null,
+                                    infoMessageRes = R.string.sub_msg_verifying,
+                                    errorMessageRes = null,
                                     showPaymentCancelled = false,
                                 )
                             }
@@ -566,7 +569,7 @@ class SubscriptionViewModel(
                         premiumVerifyJob?.cancel()
                         premiumVerifyJob = null
                         val toast = toastForCheckoutFailure(event.message)
-                        trackPaymentFailed(toast)
+                        trackPaymentFailed(event.message.ifBlank { "payment_failed" })
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -575,9 +578,9 @@ class SubscriptionViewModel(
                                 showUpiAppPicker = false,
                                 upiIntentReady = null,
                                 showPaymentCancelled = false,
-                                errorMessage = null,
-                                infoMessage = null,
-                                toastMessage = toast,
+                                errorMessageRes = null,
+                                infoMessageRes = null,
+                                toastMessageRes = toast,
                                 toastNonce = System.currentTimeMillis(),
                             )
                         }
@@ -613,8 +616,8 @@ class SubscriptionViewModel(
                                     status = data.status,
                                     showPaymentCancelled = false,
                                     premiumUnlocked = true,
-                                    errorMessage = null,
-                                    infoMessage = null,
+                                    errorMessageRes = null,
+                                    infoMessageRes = null,
                                 )
                             }
                         } else {
@@ -626,8 +629,8 @@ class SubscriptionViewModel(
                                     isPremium = false,
                                     status = data.status,
                                     showPaymentCancelled = false,
-                                    errorMessage = null,
-                                    infoMessage = null,
+                                    errorMessageRes = null,
+                                    infoMessageRes = null,
                                 )
                             }
                         }
@@ -639,8 +642,8 @@ class SubscriptionViewModel(
                                 isVerifying = false,
                                 isCheckoutInProgress = false,
                                 showPaymentCancelled = false,
-                                errorMessage = null,
-                                infoMessage = null,
+                                errorMessageRes = null,
+                                infoMessageRes = null,
                             )
                         }
                     }
@@ -657,8 +660,8 @@ class SubscriptionViewModel(
         _uiState.update {
             it.copy(
                 isVerifying = true,
-                errorMessage = null,
-                infoMessage = MSG_VERIFYING,
+                errorMessageRes = null,
+                infoMessageRes = R.string.sub_msg_verifying,
                 showPaymentCancelled = false,
             )
         }
@@ -674,7 +677,7 @@ class SubscriptionViewModel(
                     it.copy(
                         isVerifying = false,
                         isLoading = false,
-                        infoMessage = null,
+                        infoMessageRes = null,
                     )
                 }
                 return
@@ -701,8 +704,8 @@ class SubscriptionViewModel(
                             showPaymentCancelled = false,
                             premiumUnlocked = showSuccess,
                             // Only after backend confirms Premium (not on Verify alone).
-                            infoMessage = if (showSuccess) MSG_STATUS_PENDING else null,
-                            errorMessage = null,
+                            infoMessageRes = if (showSuccess) R.string.sub_msg_status_pending else null,
+                            errorMessageRes = null,
                         )
                     }
                     return
@@ -725,21 +728,21 @@ class SubscriptionViewModel(
                     it.copy(
                         isVerifying = false,
                         isLoading = false,
-                        errorMessage = MSG_NETWORK,
-                        infoMessage = null,
+                        errorMessageRes = R.string.sub_msg_network,
+                        infoMessageRes = null,
                         showPaymentCancelled = false,
                     )
                 }
             } else if (sawStatusResponse) {
                 // Cashfree UPI Intent Verify also fires on recon onPending (cancel/reject
-                // included). Do not set MSG_STATUS_PENDING without isPremium confirmation.
+                // included). Do not set R.string.sub_msg_status_pending without isPremium confirmation.
                 // Confirmed payment still unlocks via isPremium → premiumUnlocked above.
                 _uiState.update {
                     it.copy(
                         isVerifying = false,
                         isLoading = false,
-                        errorMessage = null,
-                        infoMessage = null,
+                        errorMessageRes = null,
+                        infoMessageRes = null,
                         showPaymentCancelled = false,
                     )
                 }
@@ -748,8 +751,8 @@ class SubscriptionViewModel(
                     it.copy(
                         isVerifying = false,
                         isLoading = false,
-                        errorMessage = MSG_STATUS_LOAD_FAIL,
-                        infoMessage = null,
+                        errorMessageRes = R.string.sub_msg_status_load_fail,
+                        infoMessageRes = null,
                         showPaymentCancelled = false,
                     )
                 }
@@ -826,25 +829,7 @@ class SubscriptionViewModel(
         @Volatile
         private var ignoreVerifyUntilNextCheckout: Boolean = false
 
-        private const val MSG_NETWORK = "Internet connect nahi hai."
-        private const val MSG_VERIFYING = "Payment verify ho raha hai."
-        private const val MSG_CHECKOUT_OPEN_FAIL = "Payment screen open nahi ho saki."
-        private const val MSG_NO_UPI_APP =
-            "UPI app nahi mila. PhonePe / Google Pay / Paytm install karke try karein."
-        /** Shown only after subscription-status confirms isPremium (never on Verify alone). */
-        private const val MSG_STATUS_PENDING = "Payment mil gaya. Premium jaldi active ho jayega."
-        private const val MSG_PHONE_MISSING = "Phone number nahi mila. Phir se login karein."
-        private const val MSG_CREATE_FAIL = "Subscription start nahi ho saki. Phir try karein."
-        private const val MSG_SESSION_INCOMPLETE = "Checkout session incomplete hai. Phir try karein."
-        private const val MSG_SESSION_EXPIRED = "Payment session expire ho gaya. Phir try karein."
-        private const val MSG_ALREADY_EXISTS = "Is account pe subscription pehle se hai."
-        private const val MSG_STATUS_LOAD_FAIL = "Status load nahi ho saka. Phir try karein."
-        private const val MSG_PAYMENT_CANCELLED = "Payment cancel ho gaya."
-        private const val MSG_PAYMENT_FAILED = "Payment complete nahi ho paya. Dobara try karein."
-        private const val MSG_CANCEL_SUBMITTED = "Cancellation request submitted."
-        private const val MSG_CANCEL_FAIL = "Auto renewal cancel nahi ho saki. Phir try karein."
-
-        private fun toastForCheckoutFailure(message: String): String {
+        private fun toastForCheckoutFailure(message: String): Int {
             val lower = message.lowercase()
             val isCancel = lower.contains("cancel") ||
                 lower.contains("cancelled") ||
@@ -852,7 +837,7 @@ class SubscriptionViewModel(
                 lower.contains("user_dropped") ||
                 lower.contains("user dropped") ||
                 lower.contains("back")
-            return if (isCancel) MSG_PAYMENT_CANCELLED else MSG_PAYMENT_FAILED
+            return if (isCancel) R.string.sub_msg_payment_cancelled else R.string.sub_msg_payment_failed
         }
 
         private fun isNetworkFailure(error: Throwable): Boolean {
@@ -863,8 +848,8 @@ class SubscriptionViewModel(
                 msg.contains("timeout", ignoreCase = true)
         }
 
-        private fun hinglishFromThrowable(error: Throwable, fallback: String): String {
-            return if (isNetworkFailure(error)) MSG_NETWORK else fallback
+        private fun hinglishFromThrowable(error: Throwable, @StringRes fallback: Int): Int {
+            return if (isNetworkFailure(error)) R.string.sub_msg_network else fallback
         }
     }
 }

@@ -7,6 +7,7 @@ import androidx.core.net.toFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.R
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.features.auth.data.remote.AuthUserDto
 import com.apnipost.app.features.auth.data.remote.toUserSession
@@ -76,7 +77,9 @@ class ProfileSetupViewModel(
         val phone = _uiState.value.phoneNumber
         if (phone.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "Missing phone number. Go back and try again.")
+                it.copy(
+                    errorMessage = appContext.getString(R.string.error_missing_phone_go_back),
+                )
             }
             return
         }
@@ -160,7 +163,7 @@ class ProfileSetupViewModel(
                     isLoading = false,
                     isSuccess = false,
                     errorMessage = it.errorMessage.ifBlank {
-                        "Could not upload profile photo. Please try again."
+                        appContext.getString(R.string.error_could_not_upload_photo)
                     },
                 )
             }
@@ -210,7 +213,7 @@ class ProfileSetupViewModel(
                         isLoading = false,
                         isSuccess = false,
                         errorMessage = it.errorMessage.ifBlank {
-                            "Could not upload profile photo. Please try again."
+                            appContext.getString(R.string.error_could_not_upload_photo)
                         },
                     )
                 }
@@ -255,7 +258,7 @@ class ProfileSetupViewModel(
         if (jpegBytes == null || jpegBytes.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Could not read the selected image. Please try again.",
+                    errorMessage = appContext.getString(R.string.error_could_not_read_image),
                 )
             }
             Log.e(TAG, "Failed to read selected photo for upload")
@@ -326,7 +329,7 @@ class ProfileSetupViewModel(
     private fun Throwable?.toUserMessage(): String {
         return (this as? AuthException)?.message
             ?: this?.message
-            ?: "Something went wrong. Please try again."
+            ?: appContext.getString(R.string.error_generic)
     }
 
     private fun Throwable.isUserAlreadyExists(): Boolean {

@@ -43,8 +43,8 @@ import kotlinx.coroutines.launch
 private const val TAG = "ApniPost/Ringtones"
 private const val ProgressTickMs = 200L
 
-/** "सभी" chip. Added by the app, never stored in `ringtone_categories`. */
-internal val AllRingtoneCategory = RingtoneCategory(name = AllCategoryName, label = "सभी")
+/** "All" chip. Added by the app, never stored in `ringtone_categories`. Label resolved in UI. */
+internal val AllRingtoneCategory = RingtoneCategory(name = AllCategoryName, label = AllCategoryName)
 
 /** State of the single preview player (one ringtone at a time). */
 data class PreviewState(

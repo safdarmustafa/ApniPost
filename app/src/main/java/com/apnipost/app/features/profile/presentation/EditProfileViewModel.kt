@@ -6,6 +6,7 @@ import androidx.core.net.toFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apnipost.app.R
 import com.apnipost.app.core.session.manager.SessionManager
 import com.apnipost.app.features.auth.data.remote.toUserSession
 import com.apnipost.app.features.auth.data.repository.AuthException
@@ -151,7 +152,7 @@ class EditProfileViewModel(
             if (phone.isBlank()) {
                 _uiState.update {
                     it.copy(
-                        errorMessage = "Missing phone number.",
+                        errorMessage = appContext.getString(R.string.error_missing_phone),
                         isLoading = false,
                         isSuccess = false,
                     ).recomputeSaveEnabled()
@@ -179,7 +180,7 @@ class EditProfileViewModel(
                         it.copy(
                             isLoading = false,
                             isSuccess = false,
-                            errorMessage = "Could not read the selected image. Please try again.",
+                            errorMessage = appContext.getString(R.string.error_could_not_read_image),
                         ).recomputeSaveEnabled()
                     }
                     return@launch
@@ -289,7 +290,7 @@ class EditProfileViewModel(
     private fun Throwable.toUserMessage(): String {
         return (this as? AuthException)?.message
             ?: message
-            ?: "Something went wrong. Please try again."
+            ?: appContext.getString(R.string.error_generic)
     }
 
     class Factory(

@@ -3,10 +3,10 @@ package com.apnipost.app
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.util.Log
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -16,6 +16,7 @@ import com.apnipost.app.core.navigation.AppNavHost
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.features.home.data.startup.HomeStartupRegistration
 import com.apnipost.app.features.subscription.checkout.SubscriptionCheckoutBridge
+import com.apnipost.app.ui.language.LanguageChangeFade
 import com.cashfree.pg.api.CFPaymentGatewayService
 import com.cashfree.pg.core.api.callback.CFSubscriptionResponseCallback
 import com.cashfree.pg.core.api.exception.CFException
@@ -25,7 +26,11 @@ import com.cashfree.pg.core.api.utils.CFSubscriptionResponse
 /** Same translucent white scrim AndroidX uses for light 3-button navigation bars. */
 private val LightNavigationBarScrim = AndroidColor.argb(0xE6, 0xFF, 0xFF, 0xFF)
 
-class MainActivity : ComponentActivity(), CFSubscriptionResponseCallback {
+/**
+ * AppCompatActivity is required for [androidx.appcompat.app.AppCompatDelegate.setApplicationLocales].
+ * Cashfree subscription callbacks are unchanged.
+ */
+class MainActivity : AppCompatActivity(), CFSubscriptionResponseCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,11 +61,13 @@ class MainActivity : ComponentActivity(), CFSubscriptionResponseCallback {
 
         setContent {
             ApniPostTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = Color.Transparent,
-                ) {
-                    AppNavHost()
+                LanguageChangeFade {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = Color.Transparent,
+                    ) {
+                        AppNavHost()
+                    }
                 }
             }
         }

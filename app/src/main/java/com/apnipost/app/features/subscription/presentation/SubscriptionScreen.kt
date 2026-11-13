@@ -125,10 +125,10 @@ fun SubscriptionScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    LaunchedEffect(uiState.toastNonce) {
+    LaunchedEffect(uiState.toastNonce, uiState.toastMessageRes) {
         if (uiState.toastNonce == 0L) return@LaunchedEffect
-        val message = uiState.toastMessage ?: return@LaunchedEffect
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        val resId = uiState.toastMessageRes ?: return@LaunchedEffect
+        Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
     val showCancelModal = uiState.showPaymentCancelled && !uiState.isPremium
@@ -181,13 +181,13 @@ fun SubscriptionScreen(
                 TrustRow()
 
                 if (!uiState.showPaymentCancelled) {
-                    uiState.errorMessage?.let { message ->
+                    uiState.errorMessageRes?.let { resId ->
                         Spacer(modifier = Modifier.height(12.dp))
-                        StatusBanner(message = message, isError = true)
+                        StatusBanner(message = stringResource(resId), isError = true)
                     }
-                    uiState.infoMessage?.let { message ->
+                    uiState.infoMessageRes?.let { resId ->
                         Spacer(modifier = Modifier.height(12.dp))
-                        StatusBanner(message = message, isError = false)
+                        StatusBanner(message = stringResource(resId), isError = false)
                     }
                 }
 
@@ -273,7 +273,7 @@ private fun HeroSection(isPremium: Boolean) {
                         fontSize = 26.sp,
                     ),
                 ) {
-                    append("प्रीमियम")
+                    append(stringResource(R.string.subscription_hero_premium_word))
                 }
             },
             textAlign = TextAlign.Center,
@@ -283,7 +283,7 @@ private fun HeroSection(isPremium: Boolean) {
             text = if (isPremium) {
                 stringResource(R.string.subscription_already_premium)
             } else {
-                "अनलिमिटेड डाउनलोड का पूरा अनुभव"
+                stringResource(R.string.subscription_hero_tagline)
             },
             color = TextSecondary,
             fontSize = 14.sp,
@@ -505,7 +505,7 @@ private fun PricingCard() {
                 color = PillBg,
             ) {
                 Text(
-                    text = "आज केवल",
+                    text = stringResource(R.string.subscription_price_today_only),
                     color = BrandBlue,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
@@ -514,7 +514,7 @@ private fun PricingCard() {
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "₹ 3",
+                text = stringResource(R.string.subscription_price_amount),
                 color = BrandBlue,
                 fontWeight = FontWeight.Bold,
                 fontSize = 44.sp,
@@ -522,7 +522,7 @@ private fun PricingCard() {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Dekar Unlimited Post Banaye",
+                text = stringResource(R.string.subscription_price_caption),
                 color = TextSecondary,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
@@ -531,7 +531,7 @@ private fun PricingCard() {
             HorizontalDivider(color = DividerColor, thickness = 1.dp)
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "इसके बाद भुगतान अगले बिलिंग दिन लिया जाएगा",
+                text = stringResource(R.string.subscription_billing_followup),
                 color = TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -558,27 +558,27 @@ private fun FeaturesCard() {
         Column(modifier = Modifier.fillMaxWidth()) {
             FeatureRow(
                 icon = Icons.Outlined.Download,
-                title = "अनलिमिटेड डाउनलोड",
-                subtitle = "हर पोस्ट को डाउनलोड करें",
+                title = stringResource(R.string.subscription_feature_download_title),
+                subtitle = stringResource(R.string.subscription_feature_download_body),
                 showDivider = true,
             )
             FeatureRow(
                 icon = Icons.Outlined.VerifiedUser,
-                title = "प्रीमियम कंटेंट एक्सेस",
-                subtitle = "सभी प्रीमियम पोस्ट अनलॉक करें",
+                title = stringResource(R.string.subscription_feature_premium_title),
+                subtitle = stringResource(R.string.subscription_feature_premium_body),
                 showDivider = true,
             )
             FeatureRow(
                 icon = null,
-                title = "बिना विज्ञापन के अनुभव",
-                subtitle = "क्लीन और बेहतर अनुभव",
+                title = stringResource(R.string.subscription_feature_adfree_title),
+                subtitle = stringResource(R.string.subscription_feature_adfree_body),
                 showDivider = true,
                 useAdFreeIcon = true,
             )
             FeatureRow(
                 icon = Icons.Outlined.HeadsetMic,
-                title = "प्रायोरिटी सपोर्ट",
-                subtitle = "हमेशा आपकी मदद के लिए",
+                title = stringResource(R.string.subscription_feature_support_title),
+                subtitle = stringResource(R.string.subscription_feature_support_body),
                 showDivider = false,
             )
         }
@@ -695,7 +695,7 @@ private fun TrustRow() {
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = "सुरक्षित और भरोसेमंद भुगतान",
+            text = stringResource(R.string.subscription_secure_payment),
             color = TextSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -764,14 +764,14 @@ private fun UpiAppPickerOverlay(
                     .padding(horizontal = 20.dp, vertical = 18.dp),
             ) {
                 Text(
-                    text = "UPI ऐप चुनें",
+                    text = stringResource(R.string.subscription_upi_picker_title),
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "भुगतान पूरा करने के लिए अपना UPI ऐप चुनें",
+                    text = stringResource(R.string.subscription_upi_picker_subtitle),
                     color = TextSecondary,
                     fontSize = 13.sp,
                 )
@@ -828,7 +828,7 @@ private fun UpiAppPickerOverlay(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "रद्द करें",
+                        text = stringResource(R.string.subscription_upi_cancel),
                         color = TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
@@ -1114,14 +1114,14 @@ private fun StickyCtaBar(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "प्रीमियम शुरू करें",
+                                text = stringResource(R.string.subscription_cta_start),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "₹ 3",
+                                text = stringResource(R.string.subscription_price_amount),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
@@ -1131,7 +1131,7 @@ private fun StickyCtaBar(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "आज केवल ₹3 का एक्सेस होगा\nइसके बाद भुगतान अगले बिलिंग दिन लिया जाएगा",
+                    text = stringResource(R.string.subscription_cta_footer),
                     color = TextSecondary,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,

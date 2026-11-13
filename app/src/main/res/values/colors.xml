@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="white">#FFFFFF</color>
+    <!-- Light app chrome — language switch cover (never black). -->
+    <color name="window_background">#FFFFFF</color>
     <!-- Brand blue sampled from the ApniPost logo; splash assets are cut on it. -->
     <color name="splash_background">#0F3D9E</color>
 </resources>

@@ -93,7 +93,9 @@ fun AppNavHost() {
         }
 
         composable(Screen.Login.route) {
-            val viewModel: AuthViewModel = viewModel()
+            val viewModel: AuthViewModel = viewModel(
+                factory = AuthViewModel.Factory(appContext = appContext),
+            )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             LoginScreen(
@@ -122,6 +124,7 @@ fun AppNavHost() {
             val phoneNumber = backStackEntry.arguments?.getString("phoneNumber").orEmpty()
             val viewModel: AuthViewModel = viewModel(
                 factory = AuthViewModel.Factory(
+                    appContext = appContext,
                     initialPhone = phoneNumber,
                     startResendTimer = true,
                     sessionManager = sessionManager,
@@ -418,7 +421,7 @@ fun AppNavHost() {
                 profilePhotoUri = sessionPhotoUri,
                 membershipUiState = membershipUiState,
                 isCancellingAutoRenewal = subscriptionUiState.isCancellingAutoRenewal,
-                cancelToastMessage = subscriptionUiState.toastMessage,
+                cancelToastMessageRes = subscriptionUiState.toastMessageRes,
                 cancelToastNonce = subscriptionUiState.toastNonce,
                 onEditProfileClick = onEditProfileClick,
                 onGoPremiumClick = onGoPremiumClick,
@@ -452,9 +455,7 @@ fun AppNavHost() {
                 subscriptionViewModel.consumeUpiIntentReady()
                 val host = activity
                 if (host == null) {
-                    subscriptionViewModel.onCheckoutLaunchFailed(
-                        "पेमेंट स्क्रीन नहीं खुल सकी।",
-                    )
+                    subscriptionViewModel.onCheckoutLaunchFailed("checkout_open_fail")
                     return@LaunchedEffect
                 }
                 CashfreeSubscriptionCheckout.launchUpiIntent(
@@ -464,7 +465,7 @@ fun AppNavHost() {
                     upiAppPackageName = launch.upiAppPackageName,
                 ).onFailure { error ->
                     subscriptionViewModel.onCheckoutLaunchFailed(
-                        error.message ?: "पेमेंट स्क्रीन नहीं खुल सकी।",
+                        error.message ?: "checkout_open_fail",
                     )
                 }
             }

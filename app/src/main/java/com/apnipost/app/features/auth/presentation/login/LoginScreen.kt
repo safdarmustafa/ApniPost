@@ -36,6 +36,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apnipost.app.R
+import com.apnipost.app.core.i18n.AppLanguage
 import com.apnipost.app.core.theme.ApniPostTheme
 import com.apnipost.app.core.theme.AuthGradientBottom
 import com.apnipost.app.core.theme.AuthLink
@@ -66,8 +67,15 @@ fun LoginScreen(
     onPrivacyPolicyClick: () -> Unit = {},
 ) {
     AuthScreenScaffold(
-        onLanguageClick = {},
-        showLanguageChip = false,
+        onLanguageClick = {
+            val next = if (AppLanguage.currentTag() == AppLanguage.HINDI) {
+                AppLanguage.ENGLISH
+            } else {
+                AppLanguage.HINDI
+            }
+            AppLanguage.apply(next)
+        },
+        showLanguageChip = true,
         modifier = modifier,
     ) {
         AuthLogo()

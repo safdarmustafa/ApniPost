@@ -66,7 +66,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apnipost.app.R
+import com.apnipost.app.core.i18n.AppLanguage
+import com.apnipost.app.core.i18n.localizedLabel
 import com.apnipost.app.core.theme.ApniPostTheme
+import com.apnipost.app.features.home.presentation.AllCategoryName
 import com.apnipost.app.features.home.presentation.HomeCategoryChip
 import com.apnipost.app.features.ringtones.data.model.Ringtone
 import com.apnipost.app.features.ringtones.data.model.RingtoneCategory
@@ -215,6 +218,18 @@ private fun RingtonesTopBar(onBackClick: () -> Unit) {
 }
 
 @Composable
+private fun ringtoneCategoryDisplayName(category: RingtoneCategory): String {
+    if (category.name == AllCategoryName) {
+        return stringResource(R.string.category_all)
+    }
+    return localizedLabel(
+        english = category.name,
+        hindi = category.label.takeIf { it != category.name },
+        language = AppLanguage.currentTag(),
+    )
+}
+
+@Composable
 private fun CategoryRow(
     categories: List<RingtoneCategory>,
     selectedCategory: String,
@@ -227,7 +242,7 @@ private fun CategoryRow(
     ) {
         items(categories, key = { it.name }) { category ->
             HomeCategoryChip(
-                label = category.label,
+                label = ringtoneCategoryDisplayName(category),
                 icon = ringtoneCategoryIcon(category.name),
                 selected = category.name == selectedCategory,
                 onClick = { onCategorySelected(category.name) },
