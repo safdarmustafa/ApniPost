@@ -41,14 +41,14 @@ android {
         applicationId = "com.apnipost.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.0.7"
+        versionCode = 10
+        versionName = "1.0.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField(
             "String",
-            "SUPABASE_URL",
+            "SUPABASE_URL",git
             "\"${supabaseProperty("SUPABASE_URL")}\""
         )
 
